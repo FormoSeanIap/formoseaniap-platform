@@ -194,7 +194,7 @@ part_number: 2
 | Deliveroo | Platform Engineer II (Edge) | 維運在主系統的Edge層架構 | 線上餐飲與生鮮雜貨外送平台 | 約4000人 | 英國倫敦 |
 | ClearScore | Senior Site Reliability Engineer. | 維運在 AWS 上面的雲端架構 | 個人信用評分、信用報告查詢，以及信用卡與貸款產品比價服務 | 約500人 | 英國倫敦 |
 | Sony Interactive Entertainment Europe | Site reliability engineer | 維運在 AWS 上面的雲端架構 | PlayStation 遊戲相關產品 | 超過10000人 | 英國倫敦 |
-| BT Group | Design Engineer | 協助搬遷地端系統到 AWS | 電信公司 | 約50人 | 英國布里斯托 |
+| BT Group | Design Engineer | 協助搬遷地端系統到 AWS | 電信公司 | 約80000人 | 英國布里斯托 |
 | Fidelity International | Technical Consultant- Cloud Operations | 維運 AWS 雲端架構並協助處理客戶問題 | 共同基金、ETF、退休金規劃及財富管理等金融投資產品 | 約10000人 | 英國倫敦 |
 | Wise | Data Platform Engineer | 管理資料庫系統 | 線上銀行與金流服務平台 | 約8000人 | 英國倫敦 |
 | Confluent | Senior Software Engineer | 開發工程師 | 即時資料串流雲端平台 | 約3500人 | 英國倫敦 |
