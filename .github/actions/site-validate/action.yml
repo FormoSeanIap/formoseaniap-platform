@@ -15,7 +15,7 @@ runs:
   using: composite
   steps:
     - name: Set up Python
-      uses: actions/setup-python@v6
+      uses: actions/setup-python@v7
       with:
         python-version: "3.14"
 
@@ -51,7 +51,7 @@ runs:
 
     - name: Upload site artifact
       if: ${{ inputs.upload_site_artifact == 'true' }}
-      uses: actions/upload-artifact@v6
+      uses: actions/upload-artifact@v7
       with:
         name: ${{ inputs.site_artifact_name }}
         path: |
