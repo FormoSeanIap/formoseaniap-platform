@@ -186,5 +186,17 @@
   "frontend": {
     "en": "Frontend",
     "zh": "前端"
+  },
+  "job-search": {
+    "en": "Job Search",
+    "zh": "求職"
+  },
+  "working-abroad": {
+    "en": "Working Abroad",
+    "zh": "海外工作"
+  },
+  "ai": {
+    "en": "AI",
+    "zh": "AI"
   }
 }
