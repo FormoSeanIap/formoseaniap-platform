@@ -78,6 +78,8 @@ Rules:
 - Use a standalone `[Embedded media](https://www.youtube.com/embed/<video-id>)` line to render a supported embedded player inside the article.
 - Supported embedded providers are YouTube (`youtube.com/embed`, `youtube.com/watch`, `youtu.be`) and Vimeo (`vimeo.com`, `player.vimeo.com/video/...`).
 - Ordinary inline video links remain normal links; only the standalone `Embedded media` form is auto-embedded.
+- Use a pipe table (header row, a `| --- |` delimiter row, then body rows) for tabular data. Cells support inline markup, `\|` is a literal pipe, alignment colons are accepted but ignored, and wide tables scroll horizontally. Pipe rows without a delimiter row stay plain paragraph text.
+- Lists are single-level: an indented bullet under a numbered item breaks the numbered list. Use a bold lead-in paragraph (for example `**1. Step**`) followed by a bullet list instead.
 - Do not repeat the article title again as the first heading inside the markdown body; the article page renders the title from frontmatter.
 - Do not place a standalone `---` immediately under frontmatter as a visual separator; it becomes redundant once the page header is rendered separately.
 - Do not add manual translation links such as `English Version` / `中文版` inside the body.

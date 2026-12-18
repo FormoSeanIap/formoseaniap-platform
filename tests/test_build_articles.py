@@ -105,6 +105,46 @@ class MarkdownToHtmlBreakTests(unittest.TestCase):
         self.assertNotIn("<iframe", html)
 
 
+class MarkdownToHtmlTableTests(unittest.TestCase):
+    def test_pipe_table_renders_header_and_body(self) -> None:
+        markdown = (
+            "Intro paragraph.\n"
+            "\n"
+            "|  | Role | Location |\n"
+            "| --- | :---: | ---: |\n"
+            "| **Acme** | SRE \\| Platform | London |\n"
+            "| Beta | [Support](https://example.com) |\n"
+            "\n"
+            "Closing paragraph."
+        )
+
+        html = markdown_to_html(markdown)
+
+        self.assertEqual(
+            html,
+            "<p>Intro paragraph.</p>\n"
+            '<div class="table-scroll" tabindex="0"><table>'
+            "<thead><tr><th></th><th>Role</th><th>Location</th></tr></thead>"
+            "<tbody>"
+            "<tr><td><strong>Acme</strong></td><td>SRE | Platform</td><td>London</td></tr>"
+            '<tr><td>Beta</td><td><a href="https://example.com" target="_blank" '
+            'rel="noopener noreferrer">Support</a></td><td></td></tr>'
+            "</tbody></table></div>\n"
+            "<p>Closing paragraph.</p>",
+        )
+
+    def test_pipe_rows_without_delimiter_stay_paragraph_text(self) -> None:
+        html = markdown_to_html("Before\n| not | a table |\nAfter")
+
+        self.assertEqual(html, "<p>Before | not | a table | After</p>")
+        self.assertNotIn("<table>", html)
+
+    def test_pipe_rows_inside_code_blocks_stay_literal(self) -> None:
+        html = markdown_to_html("```\n| a | b |\n| --- | --- |\n```")
+
+        self.assertEqual(html, "<pre><code>| a | b |\n| --- | --- |</code></pre>")
+
+
 class LocalAssetResolutionTests(unittest.TestCase):
     def test_invalid_filesystem_chars_are_rejected_for_assets(self) -> None:
         with self.assertRaisesRegex(
