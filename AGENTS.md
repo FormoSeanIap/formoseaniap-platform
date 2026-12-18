@@ -1,6 +1,38 @@
 # Repository Instructions
 
-- Treat `/home/ubuntu/non_work/formoseaniap-platform` as the default permission boundary for this repo. Do not read, write, search, or run commands outside this repository unless the user explicitly asks for it.
+## Project Context
+
+This is the owner's personal platform: the live site at https://www.formoseaniap.com/ (articles, projects, podcasts, artworks, about) plus a professional engineering portfolio at `/engineer/` under the same domain. Use this section as standing context instead of asking the user to re-explain the project; read the root `README.md` for full architecture, cost, and CI/CD detail.
+
+- **Stack:** static HTML/CSS/JS with no frontend framework or bundler, built by standard-library Python 3.14+ scripts; AWS infrastructure in Terraform 1.10+ under `infra/`.
+- **AWS hosting (`ap-northeast-1`):** private S3 buckets for `site/` and `site-eng/` behind a single CloudFront distribution (path-based routing sends `/engineer/*` to the engineering bucket), AWS WAF, CloudFront Functions, a Cognito-protected admin analytics page, and an analytics backend of API Gateway HTTP API + Lambda (`analytics_backend/`) + DynamoDB, with CloudWatch and SNS alarms. CloudFront is on the flat-rate Free plan, so only AWS-managed cache and response-header policies are allowed and distribution slots are scarce. Cloudflare is still the live DNS; Route 53 is the planned future DNS.
+- **Source and CI/CD:** code lives on GitHub (`FormoSeanIap/formoseaniap-platform`). GitHub Actions authenticates to AWS through OIDC role assumption, with no long-lived keys. `push-others.yml` validates work branches and `develop`, `pr-validate.yml` validates PRs into `develop` or `main` (optional preview deploy), and `push-main.yml` waits at the protected `prod` environment, then runs Terraform plan/apply, syncs both sites to S3, and invalidates CloudFront. Shared steps live in `.github/actions/`.
+- **Branching:** branch `feature/*`, `fix/*`, `chore/*`, or `docs/*` from `develop` and squash-merge back through a PR; release with a `develop` → `main` PR (merge commit). `hotfix/*` branches come from `main` and are back-merged into `develop`. Details: `docs/github-branching.md`.
+
+### Repository Map
+
+- `site/`: main site pages and assets; the canonical source of the CSS/JS shared with `site-eng/`.
+- `site-eng/`: engineering section at `/engineer/`; shared CSS/JS is regenerated from `site/` and not tracked in git.
+- `content/articles/**`: Markdown articles (`en.md` / `zh.md`), built into JSON, RSS, and sitemaps under `site/data/` and `site-eng/data/`. Article schema: `content/articles/README.md`.
+- `analytics_backend/`: Lambda handlers for analytics collection and admin reads.
+- `infra/`: Terraform for hosting, analytics backend, auth, and domain resources (see `infra/README.md`).
+- `scripts/`: build, validation, preview, and migration utilities. `tests/`: `unittest` suite.
+- `docs/`: operational notes, `backlog.md`, `inbox.md`, and the AWS OIDC policy examples under `docs/examples/`.
+- `.codex/skills/`: repo-local skills (`static-site-ui-review`, `terraform-hygiene`). Agents that do not load them automatically should read the matching `SKILL.md` when a task touches the frontend or Terraform.
+
+### Common Commands
+
+```bash
+python3 -m unittest discover -s tests -p 'test_*.py'   # test suite (CI installs boto3 first)
+python3 scripts/sync_shared_assets.py && python3 scripts/build_articles.py   # regenerate artifacts; CI fails if generated output is not committed
+python3 scripts/site_preview.py    # local preview of site/ with /engineer/ routed to site-eng/
+python3 scripts/podcast_proxy.py   # local podcast feed proxy, run in a second terminal
+python3 scripts/terraform_validate_strict.py   # required after any Terraform edit
+```
+
+## Working Rules
+
+- Treat this repository's root directory as the default permission boundary for this repo. Do not read, write, search, or run commands outside this repository unless the user explicitly asks for it.
 - After any code change, review the root `README.md`.
 - Update `README.md` if the change affects setup, usage, commands, configuration, behavior, dependencies, or project structure.
 - If no `README.md` update is needed, say that explicitly in the final response.
