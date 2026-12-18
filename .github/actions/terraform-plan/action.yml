@@ -72,7 +72,7 @@ runs:
 
     - name: Upload plan artifacts
       if: ${{ inputs.aws_region != '' && inputs.role_arn != '' && inputs.backend_bucket != '' && inputs.upload_plan_artifact == 'true' }}
-      uses: actions/upload-artifact@v6
+      uses: actions/upload-artifact@v7
       with:
         name: ${{ inputs.plan_artifact_name }}
         path: |

@@ -10,6 +10,7 @@ This repository uses a two-tier branch model.
 - Open `hotfix/*` branches from the latest `main`.
 - Merge feature work into `develop` with pull requests.
 - Release by opening a pull request from `develop` to `main`.
+- Dependabot version-update PRs target `develop` (`target-branch` in `.github/dependabot.yml`), so dependency bumps ship through the same release flow instead of going straight to `main`.
 
 ## Merge Policy
 
