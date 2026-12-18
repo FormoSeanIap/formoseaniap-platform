@@ -10,6 +10,10 @@ and nothing else. What the renderer supports:
 * Fenced code blocks with optional language tag.
 * Unordered and ordered lists (single-level).
 * Blockquotes.
+* Pipe tables: a header row, a ``| --- |`` delimiter row, then body rows.
+  Cells render inline markup; column alignment colons are accepted but
+  ignored. Rows that are not followed by a valid delimiter row stay
+  ordinary paragraph text.
 * Inline emphasis via ``**bold**``, ``__bold__``, ``*italic*``, and
   ``_italic_`` with a conservative italic rule so ``snake_case`` survives.
 * Inline code, links, and images (including an "image only on its own
@@ -199,6 +203,40 @@ def render_inline(text: str) -> str:
     return escaped
 
 
+TABLE_ROW_RE = re.compile(r"^\s*\|.*\|\s*$")
+TABLE_DELIMITER_CELL_RE = re.compile(r"^:?-+:?$")
+
+
+def split_table_row(line: str) -> list[str]:
+    """Return the trimmed cells of a ``| a | b |`` row; ``\\|`` is a literal pipe."""
+    body = line.strip()
+    if body.startswith("|"):
+        body = body[1:]
+    if body.endswith("|") and not body.endswith("\\|"):
+        body = body[:-1]
+    return [cell.strip().replace("\\|", "|") for cell in re.split(r"(?<!\\)\|", body)]
+
+
+def is_table_delimiter_row(line: str) -> bool:
+    cells = split_table_row(line)
+    return bool(cells) and all(TABLE_DELIMITER_CELL_RE.match(cell) for cell in cells)
+
+
+def build_table_html(header: list[str], rows: list[list[str]]) -> str:
+    """Render a pipe table, padding or trimming body rows to the header width."""
+    width = len(header)
+    head_html = "".join(f"<th>{render_inline(cell)}</th>" for cell in header)
+    body_html = ""
+    for row in rows:
+        cells = (row + [""] * width)[:width]
+        body_html += "<tr>" + "".join(f"<td>{render_inline(cell)}</td>" for cell in cells) + "</tr>"
+    return (
+        '<div class="table-scroll" tabindex="0">'
+        f"<table><thead><tr>{head_html}</tr></thead><tbody>{body_html}</tbody></table>"
+        "</div>"
+    )
+
+
 def is_thematic_break(line: str) -> bool:
     """Return ``True`` when ``line`` is a Markdown thematic break (``---``, ``***``, ``___``)."""
     stripped = line.strip()
@@ -221,6 +259,7 @@ def markdown_to_html(markdown: str) -> str:
     list_items: list[str] = []
     ordered_items: list[str] = []
     quote_lines: list[str] = []
+    table_lines: list[str] = []
     pending_blank_lines = 0
     in_code = False
     code_lang = ""
@@ -267,8 +306,34 @@ def markdown_to_html(markdown: str) -> str:
             append_block(f"<blockquote><p>{render_inline(quote_body)}</p></blockquote>")
             quote_lines = []
 
+    def flush_table() -> None:
+        # Pipe rows are buffered until a non-row line arrives. Without a
+        # delimiter row they fall back to paragraph text, as they did
+        # before tables were supported.
+        nonlocal table_lines
+        if not table_lines:
+            return
+        if len(table_lines) >= 2 and is_table_delimiter_row(table_lines[1]):
+            flush_paragraph()
+            flush_list()
+            flush_ordered_list()
+            flush_quote()
+            header = split_table_row(table_lines[0])
+            rows = [split_table_row(row) for row in table_lines[2:]]
+            append_block(build_table_html(header, rows))
+        else:
+            paragraph.extend(table_lines)
+        table_lines = []
+
     for raw in lines:
         line = raw.rstrip("\n")
+
+        if not in_code:
+            if TABLE_ROW_RE.match(line):
+                flush_pending_blank_lines()
+                table_lines.append(line)
+                continue
+            flush_table()
 
         if in_code:
             if line.startswith("```"):
@@ -391,6 +456,7 @@ def markdown_to_html(markdown: str) -> str:
         flush_pending_blank_lines()
         paragraph.append(line)
 
+    flush_table()
     flush_paragraph()
     flush_list()
     flush_ordered_list()

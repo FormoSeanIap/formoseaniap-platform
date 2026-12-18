@@ -93,5 +93,9 @@ Thumbs.db
 # Kiro specs and workflow files
 .kiro/
 
+# Claude Code: personal permission approvals stay local; the shared
+# .claude/launch.json (site preview config) is committed.
+.claude/settings.local.json
+
 # Personal files
 Sean Iap CV.txt

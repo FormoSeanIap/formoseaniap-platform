@@ -68,6 +68,15 @@
             return;
           }
 
+          // A node taller than the viewport can never reach the 0.15
+          // ratio (a long article body caps out near 0.05), so reveal it
+          // as soon as it enters instead of leaving it invisible.
+          const viewportHeight = entry.rootBounds?.height ?? window.innerHeight;
+          const isTallerThanViewport = entry.boundingClientRect.height > viewportHeight;
+          if (entry.intersectionRatio < 0.15 && !isTallerThanViewport) {
+            return;
+          }
+
           const node = entry.target;
           const delay = Number(node.dataset.delay || 0);
           window.setTimeout(() => {
@@ -76,7 +85,7 @@
           observer.unobserve(node);
         });
       },
-      { threshold: 0.15 }
+      { threshold: [0, 0.15] }
     );
 
     revealNodes.forEach((node) => {
