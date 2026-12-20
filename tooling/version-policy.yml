@@ -1,5 +1,5 @@
 python:
-  ci_version: "3.14"
+  ci_version: "3.15"
   docs_minimum: "3.14+"
 
 terraform:
