@@ -1,7 +1,7 @@
 ---
 id: cross-border-remote-job-search-2026-part-1
 lang: zh
-title: "在2026年跨國全遠端找到工程師的血淚史（上）：求職建議"
+title: "在2026年跨國全遠端找到軟體工程師工作的血淚史（上）：求職建議"
 slug: cross-border-remote-job-search-2026-part-1
 excerpt: "4年經驗、8個月求職、4475封投遞、126場面試、3個工作邀約。先以總結而言，主要就是現在工作非常難找，因此要花費很長時間且心態要良好，而求職方式則建議透過 AI 來輔助並大量海投的方式尋求工作機會。"
 category: other
@@ -18,7 +18,7 @@ external_url:
 cover_image:
 draft: false
 series_id: cross-border-remote-job-search-2026
-series_title: "在2026年跨國全遠端找到工程師的血淚史：4年經驗、8個月求職、4475封投遞、126場面試、3個工作邀約"
+series_title: "在2026年跨國全遠端找到軟體工程師工作的血淚史：4年經驗、8個月求職、4475封投遞、126場面試、3個工作邀約"
 part_number: 1
 ---
 

@@ -1,7 +1,7 @@
 ---
 id: cross-border-remote-job-search-2026-part-2
 lang: zh
-title: "在2026年跨國全遠端找到工程師的血淚史（下）：心得回顧"
+title: "在2026年跨國全遠端找到軟體工程師工作的血淚史（下）：心得回顧"
 slug: cross-border-remote-job-search-2026-part-2
 excerpt: "4年經驗、8個月求職、4475封投遞、126場面試、3個工作邀約。這個段落主要是分享我實際求職過程中所遇到的各種事件以及心得，同時也作為一個重要人生轉捩點的自我反省與回顧。"
 category: other
@@ -19,7 +19,7 @@ external_url:
 cover_image:
 draft: false
 series_id: cross-border-remote-job-search-2026
-series_title: "在2026年跨國全遠端找到工程師的血淚史：4年經驗、8個月求職、4475封投遞、126場面試、3個工作邀約"
+series_title: "在2026年跨國全遠端找到軟體工程師工作的血淚史：4年經驗、8個月求職、4475封投遞、126場面試、3個工作邀約"
 part_number: 2
 ---
 
