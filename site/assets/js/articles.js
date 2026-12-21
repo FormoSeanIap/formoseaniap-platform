@@ -907,10 +907,10 @@
   };
 
   // Series pager: one card for each neighbouring part that exists, showing
-  // its title. It renders twice: compact above the article, so a reader who
-  // lands on a later part finds the earlier one without scrolling, and full
-  // size after it. Both link rows leave previous/next out because these
-  // cards replace them.
+  // its title. It renders twice inside the article block: compact at its
+  // top, so a reader who lands on a later part finds the earlier one without
+  // scrolling, and full size after the body. Both link rows leave
+  // previous/next out because these cards replace them.
   const buildSeriesPagerLink = (copy, article, neighbor, direction) => {
     const isPrevious = direction === "previous";
     const label = escapeHtml(buildSeriesNavLabel(copy, article, neighbor, direction));

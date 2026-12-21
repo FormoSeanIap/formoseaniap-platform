@@ -598,11 +598,16 @@
   color: var(--text);
 }
 
-/* The same cards above the article: smaller, and with neither card
-   emphasised, so the article itself still starts near the top of the page. */
+/* The same cards at the top of the article block: smaller, and with
+   neither card emphasised, so the article itself still starts near the top
+   of the page. Both sets sit inside the block and share its edges; the
+   space below these mirrors the space above the cards after the article. */
 .series-pager--top {
-  gap: var(--space-2);
+  /* Same column gap as the cards after the article, so the two pairs line
+     up exactly; stacked on phones, they sit a little closer together. */
+  row-gap: var(--space-2);
   margin-top: 0;
+  margin-bottom: var(--space-3);
 }
 
 .series-pager--top .series-pager-link {
