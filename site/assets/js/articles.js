@@ -56,6 +56,7 @@
         `${modeLabel} search for "${query}" / ${count} ${viewMode === "collections" ? "collection(s)" : "article(s)"}`,
       progressiveStatus: (visibleCount, totalCount) => `Showing ${visibleCount} of ${totalCount}`,
       published: (dateLabel) => `Published ${dateLabel}`,
+      updated: (dateLabel) => `Updated ${dateLabel}`,
       readTime: (minutes) => `${minutes} min read`,
       collectionCount: (count) => `${count} article(s)`,
       seriesMeta: (totalCount, visibleCount, languages) =>
@@ -97,6 +98,7 @@
         `${modeLabel}搜尋：「${query}」 / ${count} ${viewMode === "collections" ? "個系列／作品" : "篇文章"}`,
       progressiveStatus: (visibleCount, totalCount) => `已顯示 ${visibleCount} / ${totalCount}`,
       published: (dateLabel) => `發布 ${dateLabel}`,
+      updated: (dateLabel) => `更新 ${dateLabel}`,
       readTime: (minutes) => `${minutes} 分鐘閱讀`,
       collectionCount: (count) => `${count} 篇`,
       seriesMeta: (totalCount, visibleCount, languages) =>
@@ -1413,13 +1415,13 @@
       excerptNode.textContent = article.excerpt || "";
       const partText = article.part_number ? ` / ${partLabel(article.part_number, lang)}` : "";
       const seriesText = article.series_title ? ` / ${article.series_title}` : "";
-      kickerNode.textContent = `${categoryLabel(article.category, lang)} / ${article.read_time} min read${partText}${seriesText}`;
+      kickerNode.textContent = `${categoryLabel(article.category, lang)} / ${copy.readTime(article.read_time)}${partText}${seriesText}`;
 
       const published = formatDate(article.published_at, lang);
       const updated = article.updated_at ? formatDate(article.updated_at, lang) : "";
       metaNode.textContent = updated
-        ? `Published ${published} / Updated ${updated}`
-        : `Published ${published}`;
+        ? `${copy.published(published)} / ${copy.updated(updated)}`
+        : copy.published(published);
 
       linksNode.innerHTML = buildDetailActionLinks(copy, article, lang).join("");
       endLinksNode.innerHTML = buildDetailActionLinks(copy, article, lang, { includeBackToTop: true }).join("");
