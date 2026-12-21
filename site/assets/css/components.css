@@ -481,8 +481,15 @@
   display: none;
 }
 
+/* Back to top (#article-top). Above 680px the header is sticky, and its
+   height depends on how the nav wraps: about 128px on wide screens, up to
+   about 200px at 681-749px. A fixed offset cannot follow that, so the
+   margin is a full screen instead: the hero opens <main>, so the browser
+   stops the jump at the very top of the page, and the header and the whole
+   hero show as they do on first load. On phones the header scrolls away,
+   and the 680px rule below keeps the hero near the top edge instead. */
 .article-top-anchor {
-  scroll-margin-top: calc(var(--space-6) + var(--space-6) + var(--space-1));
+  scroll-margin-top: 100vh;
 }
 
 .article-end-actions {

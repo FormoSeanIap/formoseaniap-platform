@@ -58,6 +58,12 @@
 
 main {
   padding: var(--space-7) 0 var(--space-8);
+  /* "Skip to main content" (#main-content) would otherwise put main's top
+     edge under the sticky header and hide the start of the page content.
+     As with .article-top-anchor in components.css, a full-screen margin
+     makes the browser stop the jump at the very top of the page, with the
+     content just below the header, however tall the header wraps. */
+  scroll-margin-top: 100vh;
 }
 
 .section {
@@ -246,6 +252,11 @@ body[data-page="home"] .footer {
 @media (max-width: 680px) {
   .site-header {
     position: static;
+  }
+
+  /* The header scrolls away here, so the skip link can jump straight past it. */
+  main {
+    scroll-margin-top: 0;
   }
 
   .header-row,
