@@ -845,69 +845,72 @@
     setMetaByName("twitter:description", description);
   };
 
+  // The links above and below an article (back to list, series home,
+  // previous/next part, translation, back to top) are plain text links, so
+  // that on this page a pill only ever means a topic tag. Arrows are
+  // decorative and hidden from screen readers; the labels carry the meaning.
+  const buildTextLink = (href, label, { before = "", after = "", modifier = "", external = false } = {}) => {
+    const arrow = (symbol) =>
+      symbol ? `<span class="article-text-link-arrow" aria-hidden="true">${symbol}</span>` : "";
+    const className = modifier ? `article-text-link article-text-link--${modifier}` : "article-text-link";
+    const target = external ? ` target="_blank" rel="noopener noreferrer"` : "";
+    return `<a class="${className}" href="${escapeHtml(href)}"${target}>${arrow(before)}<span class="article-text-link-label">${escapeHtml(
+      label
+    )}</span>${arrow(after)}</a>`;
+  };
+
   const buildDetailActionLinks = (
     copy,
     article,
     lang,
     { includeBackToTop = false, includeSeriesNeighbors = true } = {}
   ) => {
-    const links = [
-      `<a class="tag filter-chip" href="${buildPageUrl({ lang })}">${escapeHtml(copy.backToList)}</a>`
-    ];
+    const links = [buildTextLink(buildPageUrl({ lang }), copy.backToList)];
 
     if (article.series_id) {
       links.push(
-        `<a class="tag filter-chip" href="${buildPageUrl({
-          lang,
-          category: article.category,
-          subcategory: article.subcategory_id || "",
-          series: article.series_id
-        })}">${escapeHtml(copy.seriesHome)}</a>`
+        buildTextLink(
+          buildPageUrl({
+            lang,
+            category: article.category,
+            subcategory: article.subcategory_id || "",
+            series: article.series_id
+          }),
+          copy.seriesHome
+        )
       );
     }
 
     if (article.external_url) {
-      links.push(
-        `<a class="tag filter-chip" href="${escapeHtml(
-          article.external_url
-        )}" target="_blank" rel="noopener noreferrer">${escapeHtml(copy.readMedium)}</a>`
-      );
+      links.push(buildTextLink(article.external_url, copy.readMedium, { after: "↗", external: true }));
     }
 
     if (includeSeriesNeighbors && article.series_previous?.page_url) {
       const label = buildSeriesNavLabel(copy, article, article.series_previous, "previous");
-      links.push(
-        `<a class="tag filter-chip" href="${escapeHtml(article.series_previous.page_url)}">${escapeHtml(
-          label
-        )}</a>`
-      );
+      links.push(buildTextLink(article.series_previous.page_url, label, { before: "←" }));
     }
 
     if (includeSeriesNeighbors && article.series_next?.page_url) {
       const label = buildSeriesNavLabel(copy, article, article.series_next, "next");
-      links.push(
-        `<a class="tag filter-chip" href="${escapeHtml(article.series_next.page_url)}">${escapeHtml(
-          label
-        )}</a>`
-      );
+      links.push(buildTextLink(article.series_next.page_url, label, { after: "→" }));
     }
 
     Object.entries(article.translations || {}).forEach(([targetLang, pageUrl]) => {
-      links.push(
-        `<a class="tag filter-chip" href="${escapeHtml(pageUrl)}">${escapeHtml(translationLabel(targetLang))}</a>`
-      );
+      links.push(buildTextLink(pageUrl, translationLabel(targetLang)));
     });
 
     if (includeBackToTop) {
-      links.push(`<a class="tag filter-chip" href="#article-top">${escapeHtml(copy.backToTop)}</a>`);
+      links.push(buildTextLink("#article-top", copy.backToTop, { after: "↑", modifier: "top" }));
     }
 
     return links;
   };
 
-  // End-of-article pager: one card for each neighbouring part that exists,
-  // showing its title. It replaces the small previous/next chips in the
-  // bottom action row, which readers mistook for tags.
+  // Series pager: one card for each neighbouring part that exists, showing
+  // its title. It renders twice: compact above the article, so a reader who
+  // lands on a later part finds the earlier one without scrolling, and full
+  // size after it. Both link rows leave previous/next out because these
+  // cards replace them.
   const buildSeriesPagerLink = (copy, article, neighbor, direction) => {
     const isPrevious = direction === "previous";
     const label = escapeHtml(buildSeriesNavLabel(copy, article, neighbor, direction));
@@ -1421,6 +1424,8 @@
     const tagsNode = document.querySelector("#article-tags");
     const kickerNode = document.querySelector("#article-kicker");
     const seriesNavNode = document.querySelector("#article-series-nav");
+    const seriesNavTopNode = document.querySelector("#article-series-nav-top");
+    const seriesNavNodes = [seriesNavTopNode, seriesNavNode].filter(Boolean);
 
     if (!titleNode || !excerptNode || !metaNode || !linksNode || !endLinksNode || !bodyNode || !tagsNode || !kickerNode) {
       return;
@@ -1458,14 +1463,16 @@
         ? `${copy.published(published)} / ${copy.updated(updated)}`
         : copy.published(published);
 
-      linksNode.innerHTML = buildDetailActionLinks(copy, article, lang).join("");
+      // The series cards above and below the article replace previous/next
+      // in both link rows; a page without the top cards keeps them in the top row.
+      linksNode.innerHTML = buildDetailActionLinks(copy, article, lang, {
+        includeSeriesNeighbors: !seriesNavTopNode
+      }).join("");
       endLinksNode.innerHTML = buildDetailActionLinks(copy, article, lang, {
         includeBackToTop: true,
         includeSeriesNeighbors: false
       }).join("");
-      if (seriesNavNode) {
-        renderSeriesPager(seriesNavNode, copy, article);
-      }
+      seriesNavNodes.forEach((node) => renderSeriesPager(node, copy, article));
 
       bodyNode.innerHTML = article.body_html || `<p>${escapeHtml(copy.notFound)}</p>`;
       window.SiteAnalytics?.trackArticleView({
@@ -1490,10 +1497,10 @@
       metaNode.textContent = "";
       linksNode.innerHTML = "";
       endLinksNode.innerHTML = "";
-      if (seriesNavNode) {
-        seriesNavNode.innerHTML = "";
-        seriesNavNode.hidden = true;
-      }
+      seriesNavNodes.forEach((node) => {
+        node.innerHTML = "";
+        node.hidden = true;
+      });
       bodyNode.innerHTML = "";
       tagsNode.innerHTML = "";
       console.error(err);
