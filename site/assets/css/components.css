@@ -481,8 +481,15 @@
   display: none;
 }
 
+/* Back to top (#article-top). Above 680px the header is sticky, and its
+   height depends on how the nav wraps: about 128px on wide screens, up to
+   about 200px at 681-749px. A fixed offset cannot follow that, so the
+   margin is a full screen instead: the hero opens <main>, so the browser
+   stops the jump at the very top of the page, and the header and the whole
+   hero show as they do on first load. On phones the header scrolls away,
+   and the 680px rule below keeps the hero near the top edge instead. */
 .article-top-anchor {
-  scroll-margin-top: calc(var(--space-6) + var(--space-6) + var(--space-1));
+  scroll-margin-top: 100vh;
 }
 
 .article-end-actions {
@@ -598,11 +605,16 @@
   color: var(--text);
 }
 
-/* The same cards above the article: smaller, and with neither card
-   emphasised, so the article itself still starts near the top of the page. */
+/* The same cards at the top of the article block: smaller, and with
+   neither card emphasised, so the article itself still starts near the top
+   of the page. Both sets sit inside the block and share its edges; the
+   space below these mirrors the space above the cards after the article. */
 .series-pager--top {
-  gap: var(--space-2);
+  /* Same column gap as the cards after the article, so the two pairs line
+     up exactly; stacked on phones, they sit a little closer together. */
+  row-gap: var(--space-2);
   margin-top: 0;
+  margin-bottom: var(--space-3);
 }
 
 .series-pager--top .series-pager-link {
