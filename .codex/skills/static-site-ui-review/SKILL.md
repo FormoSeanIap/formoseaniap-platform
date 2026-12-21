@@ -75,9 +75,10 @@ Review frontend changes in this repo with a static-site mindset. Prioritize read
 ### Article Detail
 
 - Verify title, excerpt, meta, article body, series pager, and tags render in that order.
-- Verify the top and bottom action rows stay in sync, except for previous/next: the top row keeps them as chips, and the bottom row leaves them out on purpose because the series pager cards after the article body replace them.
+- Verify the top and bottom action rows stay in sync, except for previous/next: the top row keeps them, and the bottom row leaves them out on purpose because the series pager cards after the article body replace them.
+- Verify both action rows render as plain text links, not pills: on the article page a pill only ever means a topic tag. In the bottom row, `Back to top` sits on the right.
 - Verify `Back to top` lands correctly below the sticky desktop header.
-- Verify series previous/next links (top-row chips and pager cards) and translation links remain coherent. The pager shows a card only for a neighbouring part that exists and stays hidden on standalone articles.
+- Verify series previous/next links (top-row text links and pager cards) and translation links remain coherent. The pager shows a card only for a neighbouring part that exists and stays hidden on standalone articles.
 - Verify spacing for headings, lists, quotes, links, and images inside the article body.
 
 ### Shared Pages
@@ -96,7 +97,7 @@ Review frontend changes in this repo with a static-site mindset. Prioritize read
 ## Verification Checklist
 
 - Preview at one desktop width and one mobile width.
-- Check keyboard focus on the main nav and relevant filter/action chips.
+- Check keyboard focus on the main nav, relevant filter chips, and article action links.
 - Check long article titles, excerpts, and tag combinations for wrapping problems.
 - For article/detail changes, verify series pages, translations, and external-link mode if relevant.
 - State explicitly what was not verified.

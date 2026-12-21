@@ -493,6 +493,51 @@
   display: none;
 }
 
+/* Links above and below an article (back to list, series home,
+   previous/next part, translation, back to top): quiet text links rather
+   than pills, so that a pill on this page only ever means a topic tag. */
+.article-text-links {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  column-gap: var(--space-4);
+  row-gap: 0.15rem;
+}
+
+.article-text-link {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.35em;
+  /* Keeps a comfortable tap target on phones without drawing a box. */
+  min-height: 2rem;
+  font-size: var(--step--1);
+  color: var(--text-soft);
+  transition: color var(--motion-fast) var(--ease-standard);
+}
+
+.article-text-link-label {
+  text-decoration: underline;
+  text-decoration-color: var(--line-strong);
+  text-decoration-thickness: 1px;
+  text-underline-offset: 0.3em;
+  transition: text-decoration-color var(--motion-fast) var(--ease-standard);
+}
+
+.article-text-link:hover,
+.article-text-link:focus-visible {
+  color: var(--text);
+}
+
+.article-text-link:hover .article-text-link-label,
+.article-text-link:focus-visible .article-text-link-label {
+  text-decoration-color: currentColor;
+}
+
+/* In the bottom row, "back to top" sits on its own at the right. */
+.article-text-link--top {
+  margin-left: auto;
+}
+
 .series-pager {
   display: grid;
   gap: var(--space-3);
