@@ -74,10 +74,10 @@ Review frontend changes in this repo with a static-site mindset. Prioritize read
 
 ### Article Detail
 
-- Verify title, excerpt, meta, tags, and article body render in the expected order.
-- Verify the top and bottom action rows remain in sync.
+- Verify title, excerpt, meta, article body, series pager, and tags render in that order.
+- Verify the top and bottom action rows stay in sync, except for previous/next: the top row keeps them as chips, and the bottom row leaves them out on purpose because the series pager cards after the article body replace them.
 - Verify `Back to top` lands correctly below the sticky desktop header.
-- Verify series previous/next links and translation links remain coherent.
+- Verify series previous/next links (top-row chips and pager cards) and translation links remain coherent. The pager shows a card only for a neighbouring part that exists and stays hidden on standalone articles.
 - Verify spacing for headings, lists, quotes, links, and images inside the article body.
 
 ### Shared Pages
