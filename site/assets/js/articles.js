@@ -40,6 +40,7 @@
       nextPart: "Next Part",
       previousInSeries: "Previous in series",
       nextInSeries: "Next in series",
+      seriesNav: "Series navigation",
       noCollections: "No collections match the current filters.",
       noArticles: "No articles match the current filters.",
       loadError: "Failed to load article data.",
@@ -81,6 +82,7 @@
       nextPart: "下一部",
       previousInSeries: "系列上一篇",
       nextInSeries: "系列下一篇",
+      seriesNav: "系列文章導覽",
       noCollections: "目前沒有符合篩選條件的系列／作品。",
       noArticles: "目前沒有符合篩選條件的文章。",
       loadError: "無法載入文章資料。",
@@ -841,7 +843,12 @@
     setMetaByName("twitter:description", description);
   };
 
-  const buildDetailActionLinks = (copy, article, lang, { includeBackToTop = false } = {}) => {
+  const buildDetailActionLinks = (
+    copy,
+    article,
+    lang,
+    { includeBackToTop = false, includeSeriesNeighbors = true } = {}
+  ) => {
     const links = [
       `<a class="tag filter-chip" href="${buildPageUrl({ lang })}">${escapeHtml(copy.backToList)}</a>`
     ];
@@ -865,7 +872,7 @@
       );
     }
 
-    if (article.series_previous?.page_url) {
+    if (includeSeriesNeighbors && article.series_previous?.page_url) {
       const label = buildSeriesNavLabel(copy, article, article.series_previous, "previous");
       links.push(
         `<a class="tag filter-chip" href="${escapeHtml(article.series_previous.page_url)}">${escapeHtml(
@@ -874,7 +881,7 @@
       );
     }
 
-    if (article.series_next?.page_url) {
+    if (includeSeriesNeighbors && article.series_next?.page_url) {
       const label = buildSeriesNavLabel(copy, article, article.series_next, "next");
       links.push(
         `<a class="tag filter-chip" href="${escapeHtml(article.series_next.page_url)}">${escapeHtml(
@@ -894,6 +901,33 @@
     }
 
     return links;
+  };
+
+  // End-of-article pager: one card for each neighbouring part that exists,
+  // showing its title. It replaces the small previous/next chips in the
+  // bottom action row, which readers mistook for tags.
+  const buildSeriesPagerLink = (copy, article, neighbor, direction) => {
+    const isPrevious = direction === "previous";
+    const label = escapeHtml(buildSeriesNavLabel(copy, article, neighbor, direction));
+    const arrow = `<span aria-hidden="true">${isPrevious ? "←" : "→"}</span>`;
+    return `<a class="series-pager-link series-pager-link--${direction}" href="${escapeHtml(
+      neighbor.page_url
+    )}" rel="${isPrevious ? "prev" : "next"}">
+        <span class="series-pager-label">${isPrevious ? `${arrow} ${label}` : `${label} ${arrow}`}</span>
+        <span class="series-pager-title">${escapeHtml(neighbor.title)}</span>
+      </a>`;
+  };
+
+  const renderSeriesPager = (node, copy, article) => {
+    const previous = article.series_previous?.page_url ? article.series_previous : null;
+    const next = article.series_next?.page_url ? article.series_next : null;
+    node.innerHTML = [
+      previous ? buildSeriesPagerLink(copy, article, previous, "previous") : "",
+      next ? buildSeriesPagerLink(copy, article, next, "next") : ""
+    ].join("");
+    node.classList.toggle("series-pager--both", Boolean(previous && next));
+    node.setAttribute("aria-label", copy.seriesNav);
+    node.hidden = !previous && !next;
   };
 
   const createFallbackProgressiveList = (root, controls) => ({
@@ -1384,6 +1418,7 @@
     const bodyNode = document.querySelector("#article-body");
     const tagsNode = document.querySelector("#article-tags");
     const kickerNode = document.querySelector("#article-kicker");
+    const seriesNavNode = document.querySelector("#article-series-nav");
 
     if (!titleNode || !excerptNode || !metaNode || !linksNode || !endLinksNode || !bodyNode || !tagsNode || !kickerNode) {
       return;
@@ -1422,7 +1457,13 @@
         : `Published ${published}`;
 
       linksNode.innerHTML = buildDetailActionLinks(copy, article, lang).join("");
-      endLinksNode.innerHTML = buildDetailActionLinks(copy, article, lang, { includeBackToTop: true }).join("");
+      endLinksNode.innerHTML = buildDetailActionLinks(copy, article, lang, {
+        includeBackToTop: true,
+        includeSeriesNeighbors: false
+      }).join("");
+      if (seriesNavNode) {
+        renderSeriesPager(seriesNavNode, copy, article);
+      }
 
       bodyNode.innerHTML = article.body_html || `<p>${escapeHtml(copy.notFound)}</p>`;
       window.SiteAnalytics?.trackArticleView({
@@ -1447,6 +1488,10 @@
       metaNode.textContent = "";
       linksNode.innerHTML = "";
       endLinksNode.innerHTML = "";
+      if (seriesNavNode) {
+        seriesNavNode.innerHTML = "";
+        seriesNavNode.hidden = true;
+      }
       bodyNode.innerHTML = "";
       tagsNode.innerHTML = "";
       console.error(err);
