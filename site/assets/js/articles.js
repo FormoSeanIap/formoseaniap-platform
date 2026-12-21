@@ -906,9 +906,11 @@
     return links;
   };
 
-  // End-of-article pager: one card for each neighbouring part that exists,
-  // showing its title. The bottom action row leaves previous/next out
-  // because these cards replace them.
+  // Series pager: one card for each neighbouring part that exists, showing
+  // its title. It renders twice: compact above the article, so a reader who
+  // lands on a later part finds the earlier one without scrolling, and full
+  // size after it. Both link rows leave previous/next out because these
+  // cards replace them.
   const buildSeriesPagerLink = (copy, article, neighbor, direction) => {
     const isPrevious = direction === "previous";
     const label = escapeHtml(buildSeriesNavLabel(copy, article, neighbor, direction));
@@ -1422,6 +1424,8 @@
     const tagsNode = document.querySelector("#article-tags");
     const kickerNode = document.querySelector("#article-kicker");
     const seriesNavNode = document.querySelector("#article-series-nav");
+    const seriesNavTopNode = document.querySelector("#article-series-nav-top");
+    const seriesNavNodes = [seriesNavTopNode, seriesNavNode].filter(Boolean);
 
     if (!titleNode || !excerptNode || !metaNode || !linksNode || !endLinksNode || !bodyNode || !tagsNode || !kickerNode) {
       return;
@@ -1459,14 +1463,16 @@
         ? `${copy.published(published)} / ${copy.updated(updated)}`
         : copy.published(published);
 
-      linksNode.innerHTML = buildDetailActionLinks(copy, article, lang).join("");
+      // The series cards above and below the article replace previous/next
+      // in both link rows; a page without the top cards keeps them in the top row.
+      linksNode.innerHTML = buildDetailActionLinks(copy, article, lang, {
+        includeSeriesNeighbors: !seriesNavTopNode
+      }).join("");
       endLinksNode.innerHTML = buildDetailActionLinks(copy, article, lang, {
         includeBackToTop: true,
         includeSeriesNeighbors: false
       }).join("");
-      if (seriesNavNode) {
-        renderSeriesPager(seriesNavNode, copy, article);
-      }
+      seriesNavNodes.forEach((node) => renderSeriesPager(node, copy, article));
 
       bodyNode.innerHTML = article.body_html || `<p>${escapeHtml(copy.notFound)}</p>`;
       window.SiteAnalytics?.trackArticleView({
@@ -1491,10 +1497,10 @@
       metaNode.textContent = "";
       linksNode.innerHTML = "";
       endLinksNode.innerHTML = "";
-      if (seriesNavNode) {
-        seriesNavNode.innerHTML = "";
-        seriesNavNode.hidden = true;
-      }
+      seriesNavNodes.forEach((node) => {
+        node.innerHTML = "";
+        node.hidden = true;
+      });
       bodyNode.innerHTML = "";
       tagsNode.innerHTML = "";
       console.error(err);

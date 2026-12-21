@@ -74,11 +74,11 @@ Review frontend changes in this repo with a static-site mindset. Prioritize read
 
 ### Article Detail
 
-- Verify title, excerpt, meta, article body, series pager, and tags render in that order.
-- Verify the top and bottom action rows stay in sync, except for previous/next: the top row keeps them, and the bottom row leaves them out on purpose because the series pager cards after the article body replace them.
+- Verify title, excerpt, meta, top action row, compact series pager, article body, series pager, and tags render in that order.
+- Verify the top and bottom action rows stay in sync. Both leave previous/next out on purpose, because the series pager cards above and below the article body replace them.
 - Verify both action rows render as plain text links, not pills: on the article page a pill only ever means a topic tag. In the bottom row, `Back to top` sits on the right.
 - Verify `Back to top` lands correctly below the sticky desktop header.
-- Verify series previous/next links (top-row text links and pager cards) and translation links remain coherent. The pager shows a card only for a neighbouring part that exists and stays hidden on standalone articles.
+- Verify the two series pagers and translation links remain coherent. Each pager shows a card only for a neighbouring part that exists and stays hidden on standalone articles. The top pager is the compact version, with neither card emphasised; the pager after the article highlights the next part.
 - Verify spacing for headings, lists, quotes, links, and images inside the article body.
 
 ### Shared Pages
