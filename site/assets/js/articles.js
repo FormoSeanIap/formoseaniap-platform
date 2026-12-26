@@ -58,6 +58,8 @@
       tocTitle: "Contents",
       tocSections: (count) => `${count} sections`,
       tocClose: "Close",
+      copySectionLink: "Copy link to this section",
+      linkCopied: "Link copied",
       noCollections: "No collections match the current filters.",
       noArticles: "No articles match the current filters.",
       loadError: "Failed to load article data.",
@@ -115,6 +117,8 @@
       tocTitle: "目錄",
       tocSections: (count) => `${count} 節`,
       tocClose: "關閉",
+      copySectionLink: "複製段落連結",
+      linkCopied: "已複製連結",
       noCollections: "目前沒有符合篩選條件的系列／作品。",
       noArticles: "目前沒有符合篩選條件的文章。",
       loadError: "無法載入文章資料。",
@@ -1582,7 +1586,7 @@
     }
   };
 
-  // ---- Table of contents ------------------------------------------------
+  // ---- Table of contents and section links ------------------------------
   //
   // A long article gets a table of contents in three forms, and the CSS
   // shows the one that fits the screen: a sticky column beside the article
@@ -1868,6 +1872,78 @@
     document.querySelector(".article-layout")?.classList.remove("article-layout--toc");
   };
 
+  // Section links: hovering a heading shows a "#" link to it. A click jumps
+  // there like any in-page link and also copies the section's address. It
+  // is a pointer convenience, so it stays out of the tab order and away from
+  // screen readers; the contents link to the same sections.
+  const copiedLinkTimers = new WeakMap();
+  const addSectionLinks = (bodyNode, copy) => {
+    bodyNode.querySelectorAll(":scope > :is(h1, h2, h3, h4, h5, h6)[id]").forEach((heading) => {
+      const anchor = document.createElement("a");
+      anchor.className = "heading-anchor";
+      anchor.setAttribute("href", `#${heading.id}`);
+      anchor.setAttribute("aria-hidden", "true");
+      anchor.tabIndex = -1;
+      anchor.title = copy.copySectionLink;
+      anchor.textContent = "#";
+      heading.append(anchor);
+    });
+    bodyNode.addEventListener("click", (event) => {
+      const anchor = event.target.closest?.(".heading-anchor");
+      if (!anchor || !navigator.clipboard?.writeText) {
+        return;
+      }
+      const url = new URL(window.location.href);
+      url.hash = anchor.getAttribute("href").slice(1);
+      navigator.clipboard.writeText(url.href).then(
+        () => {
+          anchor.dataset.copied = copy.linkCopied;
+          window.clearTimeout(copiedLinkTimers.get(anchor));
+          copiedLinkTimers.set(
+            anchor,
+            window.setTimeout(() => {
+              delete anchor.dataset.copied;
+            }, 1600)
+          );
+        },
+        () => {}
+      );
+    });
+  };
+
+  // The body arrives after the page loads, so the browser's own jump to a
+  // section link's #heading found nothing to land on. Jump once it is in.
+  const scrollToSectionInUrl = (bodyNode) => {
+    const rawHash = window.location.hash.slice(1);
+    if (!rawHash) {
+      return;
+    }
+    let targetId = rawHash;
+    try {
+      targetId = decodeURIComponent(rawHash);
+    } catch {
+      targetId = rawHash;
+    }
+    const target = document.getElementById(targetId);
+    if (!target || !bodyNode.contains(target)) {
+      return;
+    }
+    // Aim for where the heading rests once the page's entrance animations
+    // end: offsetTop leaves out the transforms they slide in with (body and
+    // the article card), which scrollIntoView would count.
+    let targetTop = 0;
+    for (let node = target; node; node = node.offsetParent) {
+      targetTop += node.offsetTop;
+    }
+    const scrollMargin = Number.parseFloat(window.getComputedStyle(target).scrollMarginTop) || 0;
+    // Jump straight there instead of the page's usual smooth scroll.
+    const root = document.documentElement;
+    const previousBehavior = root.style.scrollBehavior;
+    root.style.scrollBehavior = "auto";
+    window.scrollTo(0, Math.max(0, targetTop - scrollMargin));
+    root.style.scrollBehavior = previousBehavior;
+  };
+
   const initDetailPage = async () => {
     const titleNode = document.querySelector("#article-title");
     const excerptNode = document.querySelector("#article-excerpt");
@@ -1937,7 +2013,11 @@
       }
 
       bodyNode.innerHTML = article.body_html || `<p>${escapeHtml(copy.notFound)}</p>`;
+      // The contents come first: they read each heading's text before the
+      // section links add their "#".
       renderArticleToc(copy, article, bodyNode);
+      addSectionLinks(bodyNode, copy);
+      scrollToSectionInUrl(bodyNode);
       window.SiteAnalytics?.trackArticleView({
         articleId: article.id || id,
         lang

@@ -1064,10 +1064,60 @@ html.has-toc-sheet {
   }
 }
 
-/* A jump to a heading from the contents stops below the sticky header
-   instead of under it. */
+/* A jump to a heading (from the contents, a section link or a shared
+   address) stops below the sticky header instead of under it. */
 .article-content :is(h1, h2, h3, h4, h5, h6)[id] {
   scroll-margin-top: calc(var(--site-header-height, 8rem) + var(--space-3));
+}
+
+/* The "#" after a heading, linking to it (addSectionLinks in articles.js).
+   It shows on hover, so touch screens, which cannot hover, leave it out. */
+.article-content a.heading-anchor {
+  position: relative;
+  margin-left: 0.35em;
+  font-family: var(--font-sans);
+  font-size: 0.7em;
+  font-weight: 400;
+  color: var(--text-soft);
+  text-decoration: none;
+  /* Keep the "#" out of text a reader selects and copies. */
+  user-select: none;
+  opacity: 0;
+  transition: opacity var(--motion-fast) var(--ease-standard),
+    color var(--motion-fast) var(--ease-standard);
+}
+
+.article-content :is(h1, h2, h3, h4, h5, h6):hover > a.heading-anchor,
+.article-content a.heading-anchor[data-copied] {
+  opacity: 1;
+}
+
+.article-content a.heading-anchor:hover {
+  color: var(--text);
+}
+
+/* "Link copied", beside the "#" for a moment after a click. */
+.article-content a.heading-anchor[data-copied]::after {
+  content: attr(data-copied);
+  position: absolute;
+  top: 50%;
+  left: calc(100% + 0.5rem);
+  transform: translateY(-50%);
+  padding: 0.2rem 0.6rem;
+  border-radius: 999px;
+  background-color: var(--text);
+  font-size: var(--step--1);
+  font-weight: 700;
+  line-height: 1.4;
+  color: var(--bg);
+  white-space: nowrap;
+  pointer-events: none;
+}
+
+@media (hover: none) {
+  .article-content a.heading-anchor {
+    display: none;
+  }
 }
 
 @media (max-width: 680px) {
