@@ -83,6 +83,7 @@ Review frontend changes in this repo with a static-site mindset. Prioritize read
 - On phones (680px and below), verify the pager cards stay side by side: a compact previous card (direction and part number) or the start card beside a wider next or end card, with every label on one line. In the series list, the `You are here` badge and the `Next` label follow the title on its last line, and titles are never cut off, since titles in one series often differ only at the end.
 - Verify the kicker shows `Part N of M` (`第 N 部（共 M 部）`) on numbered parts, where M is the highest part number in that language.
 - Verify spacing for headings, lists, quotes, links, and images inside the article body.
+- Verify local article images carry `width` and `height` (the build reads them from each PNG or JPEG), so lazy images do not push the text down while a reader scrolls or jumps.
 
 ### Shared Pages
 

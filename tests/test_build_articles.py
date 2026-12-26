@@ -1,10 +1,14 @@
 import re
+import struct
+import tempfile
 import unittest
 from pathlib import Path
 
+from scripts.articles_core.images import read_image_size
 from scripts.articles_core.markdown import RESERVED_HEADING_IDS
 from scripts.build_articles import (
     ArticleRecord,
+    add_image_dimensions,
     build_payloads,
     build_series_links,
     build_sitemap_xml,
@@ -265,6 +269,126 @@ class LocalAssetResolutionTests(unittest.TestCase):
             rewritten,
             "assets/articles/reviews/Anime_Manga/Attack_on_Titan/Humanity_Part1_Philosophy/Shared/manga_1st_cover.png",
         )
+
+
+def exif_block(entries: list[tuple[int, int, object]], byte_order: str = "<") -> bytes:
+    """Build EXIF metadata (a TIFF structure) from (tag, type, value) entries.
+
+    Type 3 (SHORT) takes an int; type 5 (RATIONAL) takes a (numerator, denominator) pair.
+    """
+    header = (b"II" if byte_order == "<" else b"MM") + struct.pack(byte_order + "HI", 42, 8)
+    data_offset = 8 + 2 + 12 * len(entries) + 4
+    directory = struct.pack(byte_order + "H", len(entries))
+    data = b""
+    for tag, field_type, value in entries:
+        if field_type == 3:
+            directory += struct.pack(byte_order + "HHIHH", tag, 3, 1, value, 0)
+        else:
+            directory += struct.pack(byte_order + "HHII", tag, 5, 1, data_offset + len(data))
+            data += struct.pack(byte_order + "II", *value)
+    return header + directory + struct.pack(byte_order + "I", 0) + data
+
+
+def png_bytes(width: int, height: int, exif: bytes | None = None) -> bytes:
+    def chunk(kind: bytes, payload: bytes) -> bytes:
+        return struct.pack(">I", len(payload)) + kind + payload + b"\0\0\0\0"
+
+    data = b"\x89PNG\r\n\x1a\n" + chunk(b"IHDR", struct.pack(">IIBBBBB", width, height, 8, 6, 0, 0, 0))
+    if exif is not None:
+        data += chunk(b"eXIf", exif)
+    return data + chunk(b"IDAT", b"\0" * 16) + chunk(b"IEND", b"")
+
+
+def jpeg_bytes(width: int, height: int, exif: bytes | None = None, frame_marker: int = 0xC0) -> bytes:
+    def segment(marker: int, payload: bytes) -> bytes:
+        return bytes([0xFF, marker]) + struct.pack(">H", len(payload) + 2) + payload
+
+    data = b"\xff\xd8" + segment(0xE0, b"JFIF\0\1\1\0\0\1\0\1\0\0")
+    if exif is not None:
+        data += segment(0xE1, b"Exif\0\0" + exif)
+    frame = struct.pack(">BHHB", 8, height, width, 1) + b"\1\x11\0"
+    return data + segment(0xDB, b"\0" * 65) + segment(frame_marker, frame) + b"\xff\xd9"
+
+
+ORIENTATION, X_RESOLUTION, Y_RESOLUTION, RESOLUTION_UNIT = 0x0112, 0x011A, 0x011B, 0x0128
+SCREENSHOT_72_DPI = [(ORIENTATION, 3, 1), (X_RESOLUTION, 5, (72, 1)), (Y_RESOLUTION, 5, (72, 1)), (RESOLUTION_UNIT, 3, 2)]
+SCREENSHOT_144_DPI = [(X_RESOLUTION, 5, (144, 1)), (Y_RESOLUTION, 5, (144, 1)), (RESOLUTION_UNIT, 3, 2)]
+
+
+class ImageSizeTests(unittest.TestCase):
+    def setUp(self) -> None:
+        self.tempdir = tempfile.TemporaryDirectory()
+        self.addCleanup(self.tempdir.cleanup)
+        self.root = Path(self.tempdir.name)
+
+    def write(self, name: str, data: bytes) -> Path:
+        path = self.root / name
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_bytes(data)
+        return path
+
+    def test_png_size_comes_from_its_header(self) -> None:
+        self.assertEqual(read_image_size(self.write("a.png", png_bytes(1200, 800))), (1200, 800))
+
+    def test_png_with_72_dpi_exif_keeps_its_size(self) -> None:
+        path = self.write("a.png", png_bytes(1200, 800, exif_block(SCREENSHOT_72_DPI)))
+
+        self.assertEqual(read_image_size(path), (1200, 800))
+
+    def test_png_with_144_dpi_exif_has_no_size(self) -> None:
+        path = self.write("a.png", png_bytes(1200, 800, exif_block(SCREENSHOT_144_DPI)))
+
+        self.assertIsNone(read_image_size(path))
+
+    def test_jpeg_size_comes_from_its_frame_header(self) -> None:
+        baseline = self.write("a.jpg", jpeg_bytes(640, 480, exif_block(SCREENSHOT_72_DPI, byte_order=">")))
+        progressive = self.write("b.jpeg", jpeg_bytes(320, 200, frame_marker=0xC2))
+
+        self.assertEqual(read_image_size(baseline), (640, 480))
+        self.assertEqual(read_image_size(progressive), (320, 200))
+
+    def test_quarter_turned_jpeg_has_no_size(self) -> None:
+        for byte_order in ("<", ">"):
+            with self.subTest(byte_order=byte_order):
+                path = self.write("a.jpg", jpeg_bytes(640, 480, exif_block([(ORIENTATION, 3, 6)], byte_order)))
+
+                self.assertIsNone(read_image_size(path))
+
+    def test_unknown_broken_and_missing_files_have_no_size(self) -> None:
+        self.assertIsNone(read_image_size(self.write("a.gif", b"GIF89a\x10\x00\x10\x00")))
+        self.assertIsNone(read_image_size(self.write("b.png", png_bytes(1200, 800)[:20])))
+        self.assertIsNone(read_image_size(self.write("c.jpg", jpeg_bytes(640, 480)[:30])))
+        self.assertIsNone(read_image_size(self.write("d.png", png_bytes(0, 800))))
+        self.assertIsNone(read_image_size(self.root / "missing.png"))
+
+    def test_local_images_get_width_and_height(self) -> None:
+        self.write("reviews/Movie/Shared/中文 圖.png", png_bytes(1200, 800))
+        html = (
+            '<p class="image-block"><img src="assets/articles/reviews/Movie/Shared/'
+            '%E4%B8%AD%E6%96%87%20%E5%9C%96.png" alt="Alt" loading="lazy" /></p>'
+        )
+
+        self.assertEqual(
+            add_image_dimensions(html, content_dir=self.root),
+            '<p class="image-block"><img src="assets/articles/reviews/Movie/Shared/'
+            '%E4%B8%AD%E6%96%87%20%E5%9C%96.png" width="1200" height="800" alt="Alt" loading="lazy" /></p>',
+        )
+
+    def test_other_images_are_left_alone(self) -> None:
+        self.write("content/plain.png", png_bytes(1200, 800))
+        self.write("content/retina.png", png_bytes(1200, 800, exif_block(SCREENSHOT_144_DPI)))
+        self.write("outside.png", png_bytes(10, 10))
+        tags = [
+            '<img src="https://example.com/a.png" alt="" loading="lazy" />',
+            '<img src="assets/articles/missing.png" alt="" loading="lazy" />',
+            '<img src="assets/articles/../outside.png" alt="" loading="lazy" />',
+            '<img src="assets/articles/retina.png" alt="" loading="lazy" />',
+            '<img src="assets/articles/plain.png" width="600" alt="" loading="lazy" />',
+        ]
+
+        for tag in tags:
+            with self.subTest(tag=tag):
+                self.assertEqual(add_image_dimensions(tag, content_dir=self.root / "content"), tag)
 
 
 class ArticleMetadataTests(unittest.TestCase):

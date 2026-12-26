@@ -34,7 +34,7 @@ from datetime import date, datetime, timezone
 from html import escape, unescape
 from pathlib import Path
 from typing import Any
-from urllib.parse import quote
+from urllib.parse import quote, unquote
 
 if __package__ in (None, ""):
     # Running as a script (``python3 scripts/build_articles.py``): the
@@ -49,6 +49,7 @@ from scripts.articles_core.frontmatter import (
     parse_frontmatter_value,
     split_frontmatter,
 )
+from scripts.articles_core.images import read_image_size
 from scripts.articles_core.markdown import (
     IMAGE_INLINE_RE,
     IMAGE_ONLY_LINE_RE,
@@ -640,6 +641,36 @@ def rewrite_html_links(html_text: str, source_rel: Path, source_to_page: dict[st
     return pattern.sub(replacer, html_text)
 
 
+def add_image_dimensions(html_text: str, content_dir: Path = CONTENT_DIR) -> str:
+    """Give each local article image the width and height of its file.
+
+    The browser can then save each image's space before it loads, so
+    lazy images do not push the text down mid-read or mid-jump. Images
+    whose size cannot be read, or that browsers may draw at another
+    size (see ``read_image_size``), keep sizing themselves on load.
+    """
+    content_root = content_dir.resolve()
+
+    def replacer(match: re.Match[str]) -> str:
+        tag = match.group(0)
+        if re.search(r"\s(?:width|height)=", tag):
+            return tag
+        src_match = re.search(r'\ssrc="(assets/articles/[^"#?]+)"', tag)
+        if not src_match:
+            return tag
+        rel_path = unquote(unescape(src_match.group(1)).removeprefix("assets/articles/"))
+        image_path = (content_root / rel_path).resolve()
+        if not image_path.is_relative_to(content_root):
+            return tag
+        size = read_image_size(image_path)
+        if size is None:
+            return tag
+        width, height = size
+        return f'{tag[:src_match.end()]} width="{width}" height="{height}"{tag[src_match.end():]}'
+
+    return re.sub(r"<img\b[^>]*>", replacer, html_text)
+
+
 def extract_first_local_image_src(html_text: str) -> str | None:
     for match in re.finditer(r'<img[^>]+src="([^"]+)"', html_text):
         src = unescape(match.group(1))
@@ -852,7 +883,9 @@ def build_payloads(records: list[ArticleRecord], tag_labels: dict[str, Any]) -> 
     for record in records:
         key = (record.lang, record.id)
         index_item = index_lookup[key]
-        rewritten_html = rewrite_html_links(record.body_html, record.source_rel, source_to_page)
+        rewritten_html = add_image_dimensions(
+            rewrite_html_links(record.body_html, record.source_rel, source_to_page)
+        )
         rewritten_html_by_key[key] = rewritten_html
         index_item["preview_image"] = index_item.get("cover_image") or extract_first_local_image_src(rewritten_html)
 
