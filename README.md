@@ -241,6 +241,7 @@ Source: [`docs/assets/readme/oidc-roles.mmd`](docs/assets/readme/oidc-roles.mmd)
 | `site/` | Static pages, assets, and generated runtime data for the main site. Canonical source of truth for the CSS and JS shared with `site-eng/`. |
 | `site-eng/` | Static pages, assets, and generated runtime data for the engineering section at `/engineer/`. Shared CSS and JS are regenerated from `site/` by `scripts/sync_shared_assets.py` and are not tracked in git; `analytics.js` is the one shared-named file that deliberately stays tracked because it differs by a per-domain allow-list. |
 | `content/` | Markdown articles and site metadata. |
+| `design/` | HTML/CSS templates for images drawn for articles (summary cards, diagrams), rendered to PNG by `scripts/render_article_images.py`. Not deployed. |
 | `scripts/` | Build, validation, migration, and local utility scripts. |
 | `analytics_backend/` | Lambda handler code for analytics collection and admin reads. |
 | `infra/` | Terraform for AWS hosting, analytics backend, auth, and domain resources. |
@@ -253,6 +254,7 @@ Source: [`docs/assets/readme/oidc-roles.mmd`](docs/assets/readme/oidc-roles.mmd)
 
 - Python 3.14+ (standard library only — no pip dependencies needed for the build, audit, and preview scripts).
 - Terraform 1.10+ if you intend to run Terraform locally.
+- Google Chrome or Chromium only to re-render article images.
 
 ### Running the preview
 
@@ -264,6 +266,14 @@ python3 scripts/podcast_proxy.py
 ```
 
 Article pages need the generated article data, so run `python3 scripts/build_articles.py` before the first preview. Like CloudFront, the preview serves `article.html?id=<id>&lang=<lang>` from the article's pre-rendered copy; if `article.html` has changed since the last build, it serves the template instead and logs a reminder to rebuild.
+
+### Rendering article images
+
+Summary cards and diagrams inside articles are drawn as HTML/CSS under `design/article-images/`, one folder per article, and rendered with headless Chrome into `name@2x.png` files next to the article's markdown. The rendered PNGs are committed with the article; CI does not run Chrome, and a unit test fails if a template's image is missing. The build shows an `@2x` image at half its pixel size, so it stays sharp on high-density screens. Conventions are in `design/article-images/README.md`.
+
+```bash
+python3 scripts/render_article_images.py
+```
 
 ## Design Direction
 

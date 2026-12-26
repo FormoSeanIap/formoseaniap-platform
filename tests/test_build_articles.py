@@ -374,6 +374,17 @@ class ImageSizeTests(unittest.TestCase):
             '%E4%B8%AD%E6%96%87%20%E5%9C%96.png" width="1200" height="800" alt="Alt" loading="lazy" /></p>',
         )
 
+    def test_double_density_images_get_half_their_pixel_size(self) -> None:
+        self.write("others/Part1/card@2x.png", png_bytes(1200, 1672))
+        for src in ("card@2x.png", "card%402x.png"):
+            with self.subTest(src=src):
+                tag = f'<img src="assets/articles/others/Part1/{src}" alt="" loading="lazy" />'
+
+                self.assertEqual(
+                    add_image_dimensions(tag, content_dir=self.root),
+                    f'<img src="assets/articles/others/Part1/{src}" width="600" height="836" alt="" loading="lazy" />',
+                )
+
     def test_other_images_are_left_alone(self) -> None:
         self.write("content/plain.png", png_bytes(1200, 800))
         self.write("content/retina.png", png_bytes(1200, 800, exif_block(SCREENSHOT_144_DPI)))

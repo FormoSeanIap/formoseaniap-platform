@@ -649,13 +649,26 @@ def rewrite_html_links(html_text: str, source_rel: Path, source_to_page: dict[st
     return pattern.sub(replacer, html_text)
 
 
+# ``card@2x.png`` holds twice the pixels it is meant to be shown at, so its
+# text stays sharp on high-density screens.
+PIXEL_DENSITY_SUFFIX = re.compile(r"@([2-4])x$")
+
+
+def pixel_density(path: Path) -> int:
+    """Return how many file pixels make one CSS pixel: 2 for ``name@2x.png``, else 1."""
+    match = PIXEL_DENSITY_SUFFIX.search(path.stem)
+    return int(match.group(1)) if match else 1
+
+
 def add_image_dimensions(html_text: str, content_dir: Path = CONTENT_DIR) -> str:
     """Give each local article image the width and height of its file.
 
     The browser can then save each image's space before it loads, so
-    lazy images do not push the text down mid-read or mid-jump. Images
-    whose size cannot be read, or that browsers may draw at another
-    size (see ``read_image_size``), keep sizing themselves on load.
+    lazy images do not push the text down mid-read or mid-jump. A file
+    named like ``name@2x.png`` gets its pixel size divided by that
+    density, so it is shown at the size it was drawn for. Images whose
+    size cannot be read, or that browsers may draw at another size (see
+    ``read_image_size``), keep sizing themselves on load.
     """
     content_root = content_dir.resolve()
 
@@ -673,7 +686,8 @@ def add_image_dimensions(html_text: str, content_dir: Path = CONTENT_DIR) -> str
         size = read_image_size(image_path)
         if size is None:
             return tag
-        width, height = size
+        density = pixel_density(image_path)
+        width, height = (max(1, round(side / density)) for side in size)
         return f'{tag[:src_match.end()]} width="{width}" height="{height}"{tag[src_match.end():]}'
 
     return re.sub(r"<img\b[^>]*>", replacer, html_text)

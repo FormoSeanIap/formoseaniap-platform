@@ -72,6 +72,7 @@ Rules:
 - If English and Mandarin versions use the exact same image, store it once in a `Shared/` folder under the common work/article parent and reference it relatively.
 - Keep images inside `English/` or `Mandarin/` only when the underlying binaries differ.
 - Prefer PNG or JPEG for local images: the build gives those a width and height so the page saves their space before they load.
+- Name an image `name@2x.png` when it holds twice the pixels it should be shown at, like the summary cards rendered from `design/article-images/`: the page shows it at half its pixel size, sharp on high-density screens.
 - Folder and asset names under `content/articles/**` must avoid `:"<>|*?` so generated site assets remain uploadable through GitHub Actions artifacts across filesystems.
 - `series_cover_image` may be an absolute `/assets/...` path or a relative asset path from the markdown file.
 - When multiple files belong to the same `series_id`, any non-empty `series_cover_image` values must resolve to the same final asset path or the build will fail.
