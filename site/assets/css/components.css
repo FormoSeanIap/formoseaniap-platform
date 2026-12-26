@@ -772,6 +772,319 @@
   text-decoration-color: currentColor;
 }
 
+/* Table of contents for long articles. articles.js renders three forms and
+   these rules show the one that fits: from 1100px up, a sticky column
+   beside the article; below that, a collapsed list at the top of the
+   article block plus a floating button that opens the list in a bottom
+   sheet. All three share the list styles. */
+.article-toc,
+.article-toc-inline[hidden],
+.article-toc-button[hidden] {
+  display: none;
+}
+
+.article-toc-list,
+.article-toc-sublist {
+  display: grid;
+  gap: 0.1rem;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.article-toc-sublist {
+  margin-block: 0.1rem 0.3rem;
+}
+
+.article-toc-link {
+  display: block;
+  padding: 0.3rem var(--space-1) 0.3rem var(--space-2);
+  border-left: 2px solid var(--line);
+  border-radius: 0;
+  font-size: var(--step--1);
+  line-height: 1.45;
+  color: var(--text-soft);
+  text-decoration: none;
+  transition: color var(--motion-fast) var(--ease-standard),
+    border-color var(--motion-fast) var(--ease-standard),
+    background-color var(--motion-fast) var(--ease-standard);
+}
+
+.article-toc-sublist .article-toc-link,
+.article-toc-item--orphan .article-toc-link {
+  padding-left: calc(var(--space-2) + var(--space-3));
+}
+
+.article-toc-link:hover,
+.article-toc-link:focus-visible {
+  background-color: var(--hover-fill);
+  color: var(--text);
+}
+
+/* The section being read: the reader's place in the article. */
+.article-toc-link.is-active {
+  border-left-color: var(--accent);
+  color: var(--accent);
+  font-weight: 700;
+}
+
+.article-toc-title {
+  margin: 0 0 var(--space-1);
+  padding-left: calc(var(--space-2) + 2px);
+  font-size: var(--step--1);
+  font-weight: 700;
+  color: var(--text);
+}
+
+/* Below 1100px: one line at the top of the article block, after the series
+   list, that opens into the whole list. Together they end with the same
+   space before the article text as the series list alone. */
+.article-toc-inline {
+  margin-bottom: var(--space-3);
+  border: 1px solid var(--line-strong);
+  border-radius: var(--radius);
+  background-color: var(--surface-soft);
+}
+
+.series-list:has(+ .article-toc-inline:not([hidden])) {
+  margin-bottom: 0;
+}
+
+.article-toc-summary {
+  display: flex;
+  align-items: center;
+  gap: var(--space-1);
+  min-height: 2.75rem;
+  padding: var(--space-1) var(--space-3);
+  border-radius: var(--radius);
+  font-size: var(--step--1);
+  color: var(--text-soft);
+  list-style: none;
+  cursor: pointer;
+}
+
+.article-toc-summary::-webkit-details-marker {
+  display: none;
+}
+
+/* A chevron that points down while the list is closed and up when open. */
+.article-toc-summary::after {
+  content: "";
+  width: 0.45rem;
+  height: 0.45rem;
+  margin-left: auto;
+  border-right: 1.5px solid currentColor;
+  border-bottom: 1.5px solid currentColor;
+  transform: translateY(-25%) rotate(45deg);
+  transition: transform var(--motion-fast) var(--ease-standard);
+}
+
+.article-toc-details[open] > .article-toc-summary::after {
+  transform: translateY(25%) rotate(225deg);
+}
+
+.article-toc-summary-label {
+  font-weight: 700;
+  color: var(--text);
+}
+
+.article-toc-summary-count::before {
+  content: "·";
+  margin-right: var(--space-1);
+}
+
+.article-toc-details > .article-toc-list {
+  padding: 0 var(--space-2) var(--space-2);
+}
+
+.article-toc-details .article-toc-link,
+.article-toc-sheet .article-toc-link {
+  padding-block: 0.5rem;
+}
+
+/* The floating button, bottom right. It sits in a zero-height dock at the
+   end of the article section, and the dock sticks to the bottom of the
+   screen. A fixed button would ride along with the page instead, because
+   body keeps a transform from its entrance animation (.page-ready).
+   articles.js adds .is-visible only while the article text is on screen
+   and the list at the top is not. */
+.article-toc-dock {
+  position: sticky;
+  bottom: max(var(--space-3), env(safe-area-inset-bottom));
+  z-index: 7;
+  height: 0;
+}
+
+.article-toc-button {
+  position: absolute;
+  right: 0;
+  bottom: 0;
+  display: inline-flex;
+  align-items: center;
+  gap: 0.45rem;
+  min-height: 2.75rem;
+  padding: 0 var(--space-3);
+  border: 1px solid var(--line-strong);
+  border-radius: 999px;
+  background-color: var(--surface);
+  box-shadow: var(--shadow-strong);
+  font: inherit;
+  font-size: var(--step--1);
+  font-weight: 700;
+  color: var(--text);
+  cursor: pointer;
+  opacity: 0;
+  visibility: hidden;
+  transform: translateY(0.75rem);
+  transition: opacity var(--motion-fast) var(--ease-standard),
+    transform var(--motion-fast) var(--ease-standard),
+    visibility 0s linear var(--motion-fast);
+}
+
+.article-toc-button.is-visible {
+  opacity: 1;
+  visibility: visible;
+  transform: none;
+  transition-delay: 0s;
+}
+
+.article-toc-button:hover {
+  border-color: var(--accent-soft);
+}
+
+.article-toc-button-icon {
+  width: 1rem;
+  height: 1rem;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.6;
+  stroke-linecap: round;
+}
+
+/* The bottom sheet: a modal dialog pinned to the bottom edge, at most 80%
+   of the screen tall, with the list scrolling inside it. */
+.article-toc-sheet {
+  --toc-sheet-max-height: min(80vh, 40rem);
+  width: min(100%, 36rem);
+  max-width: 100%;
+  max-height: var(--toc-sheet-max-height);
+  margin: auto auto 0;
+  padding: 0;
+  border: 1px solid var(--line-strong);
+  border-bottom: 0;
+  border-radius: var(--radius) var(--radius) 0 0;
+  background-color: var(--surface);
+  box-shadow: var(--shadow-strong);
+  color: var(--text);
+}
+
+.article-toc-sheet::backdrop {
+  background-color: rgba(0, 0, 0, 0.5);
+}
+
+.article-toc-sheet-panel {
+  display: flex;
+  flex-direction: column;
+  max-height: var(--toc-sheet-max-height);
+}
+
+.article-toc-sheet-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-2);
+  padding: var(--space-1) var(--space-1) var(--space-1) var(--space-3);
+  border-bottom: 1px solid var(--line);
+}
+
+.article-toc-sheet-title {
+  margin: 0;
+  font-size: var(--step--1);
+  font-weight: 700;
+}
+
+.article-toc-sheet-close {
+  min-height: 2.75rem;
+  padding: 0 var(--space-2);
+  border: 0;
+  background: none;
+  font: inherit;
+  font-size: var(--step--1);
+  color: var(--text-soft);
+  cursor: pointer;
+}
+
+.article-toc-sheet-close:hover,
+.article-toc-sheet-close:focus-visible {
+  color: var(--text);
+}
+
+.article-toc-sheet .article-toc-list {
+  min-height: 0;
+  padding: var(--space-2) var(--space-2) calc(var(--space-3) + env(safe-area-inset-bottom));
+  overflow-y: auto;
+  overscroll-behavior: contain;
+}
+
+/* The page behind the open sheet stays where it is. */
+html.has-toc-sheet {
+  overflow: hidden;
+}
+
+@media (min-width: 1100px) {
+  /* The article narrows to make room for the contents on its right. The
+     column sticks below the header and scrolls on its own when the list is
+     taller than the screen. */
+  .article-layout--toc {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) 15rem;
+    column-gap: var(--space-5);
+    align-items: start;
+  }
+
+  .article-layout--toc > .card,
+  .article-layout--toc > .article-end-actions {
+    grid-column: 1;
+  }
+
+  .article-toc:not([hidden]) {
+    position: sticky;
+    top: calc(var(--site-header-height, 8rem) + var(--space-3));
+    display: block;
+    grid-column: 2;
+    grid-row: 1 / span 2;
+    max-height: calc(100vh - var(--site-header-height, 8rem) - var(--space-3) * 2);
+    overflow-y: auto;
+    overscroll-behavior: contain;
+  }
+
+  .article-toc-inline,
+  .article-toc-dock {
+    display: none;
+  }
+}
+
+/* A jump to a heading from the contents stops below the sticky header
+   instead of under it. */
+.article-content :is(h1, h2, h3, h4, h5, h6)[id] {
+  scroll-margin-top: calc(var(--site-header-height, 8rem) + var(--space-3));
+}
+
+@media (max-width: 680px) {
+  /* The header scrolls away on phones, so a heading can sit near the top. */
+  .article-content :is(h1, h2, h3, h4, h5, h6)[id] {
+    scroll-margin-top: var(--space-3);
+  }
+
+  .article-toc-summary {
+    padding-inline: var(--space-2);
+  }
+
+  .article-toc-details > .article-toc-list {
+    padding-inline: var(--space-1);
+  }
+}
+
 .series-context-card {
   gap: var(--space-2);
   border-color: var(--accent-soft);

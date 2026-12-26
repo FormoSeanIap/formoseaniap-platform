@@ -55,10 +55,15 @@ RESERVED_HEADING_IDS = frozenset(
         "article-links",
         "article-series-list",
         "article-series-list-items",
+        "article-toc-inline",
         "article-body",
         "article-series-nav",
         "article-tags",
         "article-end-links",
+        "article-toc",
+        "article-toc-button",
+        "article-toc-sheet",
+        "article-toc-sheet-title",
     }
 )
 
