@@ -1,3 +1,39 @@
+// Article ids the build writes a pre-rendered share page for. Keep these in
+// step with scripts/articles_core/share_pages.py; tests check that they are.
+var ARTICLE_ID_PATTERN = /^[a-z0-9]+(?:-[a-z0-9]+)*$/;
+var ARTICLE_ID_MAX_LENGTH = 200;
+
+// Returns the parameter's only value, or null when it is missing or repeated.
+function singleQueryValue(querystring, key) {
+  if (!Object.prototype.hasOwnProperty.call(querystring, key)) {
+    return null;
+  }
+  var entry = querystring[key];
+  if (!entry || (entry.multiValue && entry.multiValue.length > 1)) {
+    return null;
+  }
+  return typeof entry.value === 'string' ? entry.value : null;
+}
+
+// Maps article.html?id=<id>&lang=<lang> to the build's pre-rendered copy at
+// <prefix>/article/<lang>/<id>.html, whose <head> carries that article's
+// link-preview tags for crawlers that do not run JavaScript. lang defaults
+// to 'en' like articles.js. Anything else returns null and the request stays
+// on the shared article.html, which renders the same page in the browser.
+function articlePageUri(prefix, querystring) {
+  var query = querystring && typeof querystring === 'object' ? querystring : {};
+  var id = singleQueryValue(query, 'id');
+  var lang = Object.prototype.hasOwnProperty.call(query, 'lang') ? singleQueryValue(query, 'lang') : 'en';
+
+  if (id === null || id.length > ARTICLE_ID_MAX_LENGTH || !ARTICLE_ID_PATTERN.test(id)) {
+    return null;
+  }
+  if (lang !== 'en' && lang !== 'zh') {
+    return null;
+  }
+  return prefix + '/article/' + lang + '/' + id + '.html';
+}
+
 function handler(event) {
   var request = event.request;
   var uri = request.uri;
@@ -9,13 +45,19 @@ function handler(event) {
   // for /<path>, preventing cross-contamination between the main site and
   // engineering site through the shared AWS-managed cache policy.
   //
-  // This function only needs to resolve directory-style requests to their
-  // index.html object, matching what the default behavior's
-  // default_root_object setting does for "/".
+  // This function resolves directory-style requests to their index.html
+  // object, matching what the default behavior's default_root_object
+  // setting does for "/", and serves an article's pre-rendered copy for
+  // /engineer/article.html without changing the viewer's URL.
   if (uri === '/engineer') {
     request.uri = '/engineer/index.html';
   } else if (uri.endsWith('/')) {
     request.uri += 'index.html';
+  } else if (uri === '/engineer/article.html') {
+    var articleUri = articlePageUri('/engineer', request.querystring);
+    if (articleUri) {
+      request.uri = articleUri;
+    }
   }
 
   return request;
