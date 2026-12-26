@@ -1,0 +1,74 @@
+<!doctype html>
+<html lang="zh-Hant-TW">
+<head>
+<meta charset="utf-8">
+<meta name="output" content="content/articles/others/Cross_Border_Remote_Job_Search_2026/Part1/daily-job-search-pipeline@2x.png">
+<title>每天自動找職缺</title>
+<link rel="stylesheet" href="../shared.css">
+<script src="../measure.js" defer></script>
+<style>
+  .flow {
+    margin-top: 28px;
+    list-style: none;
+    display: flex;
+    flex-direction: column;
+    gap: 36px;
+  }
+  .step {
+    position: relative;
+    padding: 16px 24px;
+    border-radius: 18px;
+    background: var(--card);
+  }
+  .step--end {
+    background: var(--blue-tint);
+  }
+  .step:not(:last-child)::before {
+    content: "";
+    position: absolute;
+    left: 50%;
+    top: calc(100% + 6px);
+    width: 3px;
+    height: 14px;
+    transform: translateX(-50%);
+    background: var(--connector);
+  }
+  .step:not(:last-child)::after {
+    content: "";
+    position: absolute;
+    left: 50%;
+    top: calc(100% + 18px);
+    transform: translateX(-50%);
+    border-left: 10px solid transparent;
+    border-right: 10px solid transparent;
+    border-top: 12px solid var(--connector);
+  }
+  .step-title {
+    font-size: 30px;
+    font-weight: 600;
+    line-height: 1.3;
+  }
+  .step-note {
+    font-size: 24px;
+    color: var(--ink-soft);
+  }
+</style>
+</head>
+<body>
+<main class="canvas">
+  <p class="eyebrow">我的做法・第一部分</p>
+  <h1 class="title">每天自動找職缺</h1>
+  <ol class="flow">
+    <li class="step"><p class="step-title">定時作業（cron job）</p><p class="step-note">在自己的電腦上執行</p></li>
+    <li class="step"><p class="step-title">爬 LinkedIn 職缺</p><p class="step-note">抓每天的新職缺</p></li>
+    <li class="step"><p class="step-title">比對 Notion，移除重複</p><p class="step-note">只有 LinkedIn 時，比對標題就夠</p></li>
+    <li class="step"><p class="step-title">AI 篩選與評分</p><p class="step-note">分數太低就不自動投遞</p></li>
+    <li class="step step--end"><p class="step-title">寫進 Notion 資料庫</p><p class="step-note">保留評分，方便後續追蹤</p></li>
+  </ol>
+  <div class="callout">
+    <p class="callout-title">為什麼不放在 EC2 上</p>
+    <p class="callout-body">有些防火牆會擋雲端主機的 IP，<br>所以改在自己的電腦上跑</p>
+  </div>
+</main>
+</body>
+</html>
