@@ -10,6 +10,13 @@ from http import HTTPStatus
 from http.server import SimpleHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
+if __package__ in (None, ""):
+    # Running as a script (``python3 scripts/site_preview.py``): add the repo
+    # root to sys.path so the ``scripts.articles_core`` subpackage resolves.
+    sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+
+from scripts.articles_core.share_pages import share_page_request_uri
+
 
 DEFAULT_HOST = "127.0.0.1"
 DEFAULT_PORT = 5500
@@ -32,6 +39,30 @@ class SitePreviewHandler(SimpleHTTPRequestHandler):
     eng_directory: str = ""
 
     def translate_path(self, path: str) -> str:
+        """Map a request path to a file, the way CloudFront does in production.
+
+        ``article.html?id=<id>&lang=<lang>`` is served from the article's
+        pre-rendered copy under ``article/``, which carries its link-preview
+        tags. A copy older than its ``article.html`` is skipped with a warning,
+        so template edits show up before the next ``build_articles.py`` run.
+        """
+        clean, _, query = path.split("#", 1)[0].partition("?")
+        share_uri = share_page_request_uri(clean, query)
+        if share_uri is None:
+            return self._tree_path(path)
+
+        share_page = Path(self._tree_path(share_uri))
+        template = Path(self._tree_path(clean))
+        if share_page.is_file() and template.is_file() and share_page.stat().st_mtime < template.stat().st_mtime:
+            self.log_message(
+                "%s is older than %s; serving the template. Run scripts/build_articles.py to refresh it.",
+                share_uri,
+                clean,
+            )
+            return str(template)
+        return str(share_page)
+
+    def _tree_path(self, path: str) -> str:
         """Route /engineer/* requests to site-eng/, everything else to site/."""
         clean = path.split("?", 1)[0].split("#", 1)[0]
         if clean == ENGINEER_PREFIX or clean.startswith(ENGINEER_PREFIX + "/"):

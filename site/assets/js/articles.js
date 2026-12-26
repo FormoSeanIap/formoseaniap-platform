@@ -809,9 +809,11 @@
 
   // Update the canonical URL and Open Graph / Twitter Card metadata for the
   // article detail page once we know which article is actually being shown.
-  // The static `article.html` template ships a generic description so link
-  // previews fall back to something sensible if JS fails; this runtime pass
-  // upgrades each share preview to the article's real title and excerpt.
+  // Link-preview crawlers never run this: the build pre-renders each
+  // article's tags into its own copy of `article.html`, which CloudFront
+  // serves for the article's URL (see scripts/articles_core/share_pages.py).
+  // This pass keeps the live page's head in step with those tags, and fills
+  // them in when the shared template is served instead.
   const applyArticleHeadMetadata = (article, lang) => {
     if (!article) {
       return;
@@ -827,12 +829,11 @@
 
     setDescriptionMeta(description);
 
-    setMetaByProperty("og:title", title ? `${titlePrefix()} | ${title}` : `${titlePrefix()} | Article`);
+    setMetaByProperty("og:title", title || `${titlePrefix()} | Article`);
     setMetaByProperty("og:description", description);
     setMetaByProperty("og:locale", localeAttr);
-    // Ensure og:url exists (static template omits it for articles because the
-    // canonical URL isn't knowable server-side). Insert a placeholder tag if
-    // absent so future head-scrapers can find it.
+    // Ensure og:url exists: the shared template has none (only the build's
+    // per-article copies do), so insert the tag when it is absent.
     let ogUrl = document.querySelector('meta[property="og:url"]');
     if (!ogUrl) {
       ogUrl = document.createElement("meta");
@@ -841,7 +842,7 @@
     }
     ogUrl.setAttribute("content", canonicalUrl);
 
-    setMetaByName("twitter:title", title ? `${titlePrefix()} | ${title}` : `${titlePrefix()} | Article`);
+    setMetaByName("twitter:title", title || `${titlePrefix()} | Article`);
     setMetaByName("twitter:description", description);
   };
 

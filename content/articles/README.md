@@ -75,6 +75,7 @@ Rules:
 - `series_cover_image` may be an absolute `/assets/...` path or a relative asset path from the markdown file.
 - When multiple files belong to the same `series_id`, any non-empty `series_cover_image` values must resolve to the same final asset path or the build will fail.
 - Prefer storing collection covers in an existing work-local `Shared/` folder so the cover lives with the source material and is copied into `site/assets/articles/**` automatically.
+- Link previews (Facebook, LINE, Slack, X) use the article's `cover_image`, else its first image, else the series cover. An image under 200×200 pixels or over 5 MB is skipped for the next one, and the site's default card is the last resort; about 1200×630 pixels looks best.
 - Use a standalone `[Embedded media](https://www.youtube.com/embed/<video-id>)` line to render a supported embedded player inside the article.
 - Supported embedded providers are YouTube (`youtube.com/embed`, `youtube.com/watch`, `youtu.be`) and Vimeo (`vimeo.com`, `player.vimeo.com/video/...`).
 - Ordinary inline video links remain normal links; only the standalone `Embedded media` form is auto-embedded.

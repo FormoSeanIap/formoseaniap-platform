@@ -23,6 +23,7 @@ Current production stack:
 - Uses AWS-managed CloudFront cache policies only: `CachingOptimized` for the static site and `CachingDisabled` for `/podcasts/*` and `/analytics-api/*`, so the distribution avoids Business-only custom caching rules and stays eligible for later Free/Pro flat-rate plan changes in the AWS console.
 - Routes `/podcasts/*` through the same CloudFront distribution to the SoundOn RSS origin `feeds.soundon.fm`.
 - Routes `/analytics-api/*` through the same CloudFront distribution to a regional API Gateway HTTP API.
+- Serves each article URL (`/article.html?id=<id>&lang=<lang>` and `/engineer/article.html?...`) from the copy of `article.html` that `scripts/build_articles.py` pre-renders at `article/<lang>/<id>.html`, so link-preview crawlers get that article's Open Graph and Twitter tags. The viewer-request functions in `infra/cloudfront/` rewrite the request URI only, so the viewer's URL does not change; a malformed id or `lang` stays on the shared `article.html`.
 - Creates a private analytics backend made of:
   - Lambda collector/admin handlers
   - DynamoDB daily counters + daily uniqueness tables

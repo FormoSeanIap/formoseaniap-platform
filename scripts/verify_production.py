@@ -28,6 +28,7 @@ import re
 import socket
 import ssl
 import sys
+from html import unescape
 from typing import Optional
 
 # ---------------------------------------------------------------------------
@@ -147,7 +148,14 @@ def check_icon_links() -> None:
 
 def check_custom_404() -> None:
     """Bogus URLs return styled 404 page, not S3 XML."""
-    for path in ("/definitely-not-real.html", "/engineer/bogus.html"):
+    for path in (
+        "/definitely-not-real.html",
+        "/engineer/bogus.html",
+        # A well-formed but unknown article id is rewritten at the edge to a
+        # pre-rendered page that does not exist.
+        "/article.html?id=definitely-not-real&lang=en",
+        "/engineer/article.html?id=definitely-not-real&lang=en",
+    ):
         status, hdrs, body = fetch(path)
         html = body.decode("utf-8", errors="replace")
         styled = "Page not found" in html and "<Error>" not in html
@@ -215,6 +223,57 @@ def check_og_image() -> None:
     ct = hdrs.get("content-type", "")
     check("OG image serves", status == 200 and "image/png" in ct and len(body) > 10000,
           f"HTTP {status}, CT={ct}, {len(body)}B")
+
+
+def _head_value(html: str, pattern: str) -> str:
+    match = re.search(pattern, html)
+    return unescape(match.group(1)) if match else ""
+
+
+def check_article_share_pages() -> None:
+    """Article URLs serve that article's link-preview tags without JavaScript.
+
+    The CloudFront Functions rewrite ``article.html?id=<id>&lang=<lang>`` to
+    the build's pre-rendered copy, so the HTML a crawler gets must already
+    name the article. Checks the first article of each tree's index.
+    """
+    for prefix in ("", "/engineer"):
+        status, _, body = fetch(f"{prefix}/data/articles.index.json")
+        try:
+            articles = json.loads(body).get("articles", []) if status == 200 else []
+        except ValueError:
+            articles = []
+        check(f"article index {prefix or '/'}", bool(articles), f"HTTP {status}, {len(articles)} articles")
+        if not articles:
+            continue
+
+        article = articles[0]
+        path = f"{prefix}/{article['page_url']}"
+        status, _, html = _get_page(path)
+        og_title = _head_value(html, r'<meta property="og:title" content="([^"]*)"')
+        canonical = _head_value(html, r'<link rel="canonical" href="([^"]*)"')
+        og_image = _head_value(html, r'<meta property="og:image" content="([^"]*)"')
+        expected_title = " ".join(str(article.get("title", "")).split())
+        check(
+            f"share tags {path}",
+            status == 200
+            and og_title == expected_title
+            and canonical == f"https://{SITE_HOST}{path}"
+            and og_image.startswith("https://"),
+            f"HTTP {status}, og:title={og_title!r}, canonical={canonical!r}, og:image={og_image!r}",
+        )
+
+        site_origin = f"https://{SITE_HOST}"
+        if og_image.startswith(site_origin + "/"):
+            image_path = og_image[len(site_origin):]
+            status, hdrs, body = fetch(image_path)
+            ct = hdrs.get("content-type", "")
+            check(f"share image {image_path}", status == 200 and ct.startswith("image/") and len(body) > 0,
+                  f"HTTP {status}, CT={ct}, {len(body)}B")
+
+    # An id the edge does not rewrite still gets the shared article page.
+    status, _, html = _get_page("/article.html?id=Not_An_Id&lang=en")
+    check("article fallback", status == 200 and "<title>Portfolio | Article</title>" in html, f"HTTP {status}")
 
 
 def check_a11y_basics() -> None:
@@ -299,6 +358,7 @@ def main() -> int:
     check_security_headers()
     check_seo()
     check_og_image()
+    check_article_share_pages()
     check_a11y_basics()
     check_analytics()
     check_fingerprinted_assets()

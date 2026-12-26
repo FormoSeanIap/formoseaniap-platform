@@ -10,6 +10,7 @@ Outputs (main site — all articles):
 - site/data/articles.index.json
 - site/data/articles.search.json
 - site/data/articles/<lang>/<id>.json
+- site/article/<lang>/<id>.html (article.html with the article's share tags)
 - site/rss.xml
 - site/zh/rss.xml
 - copied article assets under site/assets/articles/
@@ -18,6 +19,7 @@ Outputs (engineering site — technical articles only):
 - site-eng/data/articles.index.json
 - site-eng/data/articles.search.json
 - site-eng/data/articles/<lang>/<id>.json
+- site-eng/article/<lang>/<id>.html
 - site-eng/rss.xml
 - copied technical article assets under site-eng/assets/articles/
 """
@@ -70,6 +72,7 @@ from scripts.articles_core.paths import (
     slugify,
     validate_filesystem_safe_rel_path,
 )
+from scripts.articles_core.share_pages import SHARE_PAGE_DIRNAME, write_share_pages
 
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -86,6 +89,9 @@ SEARCH_INDEX_PATH = DATA_DIR / "articles.search.json"
 RSS_EN_PATH = SITE_DIR / "rss.xml"
 RSS_ZH_PATH = SITE_DIR / "zh" / "rss.xml"
 SITEMAP_PATH = SITE_DIR / "sitemap.xml"
+# article.html is also the template for the per-article share pages.
+ARTICLE_TEMPLATE_PATH = SITE_DIR / "article.html"
+SHARE_PAGES_DIR = SITE_DIR / SHARE_PAGE_DIRNAME
 
 # Engineering site output paths (technical articles only)
 ENG_SITE_DIR = ROOT / "site-eng"
@@ -96,6 +102,8 @@ ENG_INDEX_PATH = ENG_DATA_DIR / "articles.index.json"
 ENG_SEARCH_INDEX_PATH = ENG_DATA_DIR / "articles.search.json"
 ENG_RSS_PATH = ENG_SITE_DIR / "rss.xml"
 ENG_SITEMAP_PATH = ENG_SITE_DIR / "sitemap.xml"
+ENG_ARTICLE_TEMPLATE_PATH = ENG_SITE_DIR / "article.html"
+ENG_SHARE_PAGES_DIR = ENG_SITE_DIR / SHARE_PAGE_DIRNAME
 
 SUPPORTED_LANGS = {"en", "zh"}
 SUPPORTED_CATEGORIES = {"technical", "review", "other"}
@@ -1060,6 +1068,14 @@ def write_outputs(payloads: dict[str, Any], site_config: dict[str, str]) -> None
     for (lang, article_id), detail in payloads["details"].items():
         out_path = ARTICLES_DATA_DIR / lang / f"{article_id}.json"
         write_json(out_path, detail)
+    write_share_pages(
+        payloads["details"].values(),
+        template_path=ARTICLE_TEMPLATE_PATH,
+        out_dir=SHARE_PAGES_DIR,
+        site_dir=SITE_DIR,
+        site_url=site_config["site_url"],
+        url_prefix="/",
+    )
     write_rss(payloads["index"], site_config)
     write_sitemap(payloads["index"], site_config)
 
@@ -1129,6 +1145,15 @@ def write_engineering_outputs(payloads: dict[str, Any], site_config: dict[str, s
     for (lang, article_id), detail in payloads["details"].items():
         out_path = ENG_ARTICLES_DATA_DIR / lang / f"{article_id}.json"
         write_json(out_path, detail)
+    # Images resolve against the main site tree, which holds every article asset.
+    write_share_pages(
+        payloads["details"].values(),
+        template_path=ENG_ARTICLE_TEMPLATE_PATH,
+        out_dir=ENG_SHARE_PAGES_DIR,
+        site_dir=SITE_DIR,
+        site_url=site_config["site_url"],
+        url_prefix="/engineer/",
+    )
     write_engineering_rss(payloads["index"], site_config)
     write_engineering_sitemap(payloads["index"], site_config)
 
@@ -1157,6 +1182,7 @@ def main() -> None:
     print(f"Wrote index: {INDEX_PATH.relative_to(ROOT)}")
     print(f"Wrote search index: {SEARCH_INDEX_PATH.relative_to(ROOT)}")
     print(f"Wrote details dir: {ARTICLES_DATA_DIR.relative_to(ROOT)}")
+    print(f"Wrote share pages: {SHARE_PAGES_DIR.relative_to(ROOT)}")
     print(f"Copied assets: {ASSETS_ARTICLES_DIR.relative_to(ROOT)}")
     print(f"Wrote RSS: {RSS_EN_PATH.relative_to(ROOT)} and {RSS_ZH_PATH.relative_to(ROOT)}")
     print(f"Wrote sitemap: {SITEMAP_PATH.relative_to(ROOT)}")
@@ -1191,6 +1217,7 @@ def main() -> None:
     print(f"Wrote eng index: {ENG_INDEX_PATH.relative_to(ROOT)}")
     print(f"Wrote eng search index: {ENG_SEARCH_INDEX_PATH.relative_to(ROOT)}")
     print(f"Wrote eng details dir: {ENG_ARTICLES_DATA_DIR.relative_to(ROOT)}")
+    print(f"Wrote eng share pages: {ENG_SHARE_PAGES_DIR.relative_to(ROOT)}")
     print(f"Copied eng assets: {ENG_ASSETS_ARTICLES_DIR.relative_to(ROOT)}")
     print(f"Wrote eng RSS: {ENG_RSS_PATH.relative_to(ROOT)}")
     print(f"Wrote eng sitemap: {ENG_SITEMAP_PATH.relative_to(ROOT)}")
