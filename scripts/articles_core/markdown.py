@@ -6,7 +6,10 @@ and nothing else. What the renderer supports:
 
 * Paragraphs, blank-line paragraph breaks, and a custom ``\\`` line that
   produces a small in-paragraph break.
-* ATX headings (``#`` through ``######``).
+* ATX headings (``#`` through ``######``, followed by a space). Each
+  heading gets an ``id`` made from its text, so readers can link to a
+  section and the article page can build a table of contents. A ``#``
+  line without the space, such as ``#hashtag``, stays paragraph text.
 * Fenced code blocks with optional language tag.
 * Unordered and ordered lists (single-level).
 * Blockquotes.
@@ -29,9 +32,40 @@ receive HTML safe to drop into an article template.
 from __future__ import annotations
 
 import re
-from html import escape
+import unicodedata
+from html import escape, unescape
 from urllib.parse import parse_qs, quote, urlencode, urlparse
 
+
+ATX_HEADING_RE = re.compile(r"^(?P<hashes>#{1,6})(?:[ \t]+(?P<title>.*))?$")
+
+# Element ids on the article page: site/article.html, site-eng/article.html
+# and the elements site/assets/js/articles.js adds. A heading whose id would
+# match one gets a numeric suffix instead, so a section link never lands on
+# page chrome. tests/test_build_articles.py checks the two pages against
+# this list.
+RESERVED_HEADING_IDS = frozenset(
+    {
+        "main-content",
+        "article-top",
+        "article-kicker",
+        "article-title",
+        "article-excerpt",
+        "article-meta",
+        "article-links",
+        "article-series-list",
+        "article-series-list-items",
+        "article-toc-inline",
+        "article-body",
+        "article-series-nav",
+        "article-tags",
+        "article-end-links",
+        "article-toc",
+        "article-toc-button",
+        "article-toc-sheet",
+        "article-toc-sheet-title",
+    }
+)
 
 IMAGE_INLINE_RE = re.compile(
     r'!\[(?P<alt>[^\]]*)\]\((?P<src>[^)\s]+?)(?:\s+"(?P<title>(?:[^"\\]|\\.)*)")?\)'
@@ -245,6 +279,39 @@ def is_thematic_break(line: str) -> bool:
     )
 
 
+def heading_slug(text: str) -> str:
+    """Return ``text`` as a heading id: lowercased, spaces as hyphens,
+    punctuation and symbols dropped.
+
+    Letters and digits of every script survive, so a Chinese heading keeps
+    its characters (``求職時程`` stays ``求職時程``) and ``Why Terraform?``
+    becomes ``why-terraform``. Returns an empty string when nothing is left.
+    """
+    slug = unicodedata.normalize("NFKC", text).strip().lower()
+    slug = re.sub(r"\s+", "-", slug)
+    slug = re.sub(r"[^\w-]", "", slug)
+    return re.sub(r"-{2,}", "-", slug).strip("-")
+
+
+def unique_heading_id(title_html: str, used_ids: set[str]) -> str:
+    """Return an id for a heading whose rendered inline HTML is ``title_html``.
+
+    The id comes from the heading's visible text, without the inline markup.
+    A heading with no usable text gets ``section``. A repeated id, or one
+    that matches an element id on the article page, gets ``-2``, ``-3`` and
+    so on. Each id handed out is added to ``used_ids``.
+    """
+    visible_text = unescape(re.sub(r"<[^>]+>", "", title_html))
+    base = heading_slug(visible_text) or "section"
+    candidate = base
+    suffix = 2
+    while candidate in used_ids or candidate in RESERVED_HEADING_IDS:
+        candidate = f"{base}-{suffix}"
+        suffix += 1
+    used_ids.add(candidate)
+    return candidate
+
+
 def markdown_to_html(markdown: str) -> str:
     """Return the HTML rendering of a Markdown document.
 
@@ -264,6 +331,7 @@ def markdown_to_html(markdown: str) -> str:
     in_code = False
     code_lang = ""
     code_lines: list[str] = []
+    heading_ids: set[str] = set()
 
     def append_block(html: str) -> None:
         out.append(html)
@@ -386,16 +454,17 @@ def markdown_to_html(markdown: str) -> str:
                 append_block("<hr />")
             continue
 
-        if line.startswith("#"):
+        heading_match = ATX_HEADING_RE.match(line)
+        if heading_match:
             flush_pending_blank_lines()
             flush_paragraph()
             flush_list()
             flush_ordered_list()
             flush_quote()
-            level = len(line) - len(line.lstrip("#"))
-            level = max(1, min(level, 6))
-            title = line[level:].strip()
-            append_block(f"<h{level}>{render_inline(title)}</h{level}>")
+            level = len(heading_match.group("hashes"))
+            title_html = render_inline((heading_match.group("title") or "").strip())
+            heading_id = unique_heading_id(title_html, heading_ids)
+            append_block(f'<h{level} id="{escape(heading_id, quote=True)}">{title_html}</h{level}>')
             continue
 
         ul_match = re.match(r"^\s*[-*]\s+(.+)$", line)

@@ -1,9 +1,16 @@
+import re
+import struct
+import tempfile
 import unittest
 from pathlib import Path
 
+from scripts.articles_core.images import read_image_size
+from scripts.articles_core.markdown import RESERVED_HEADING_IDS
 from scripts.build_articles import (
     ArticleRecord,
+    add_image_dimensions,
     build_payloads,
+    build_series_links,
     build_sitemap_xml,
     derive_subcategory_metadata,
     markdown_to_html,
@@ -63,7 +70,7 @@ class MarkdownToHtmlBreakTests(unittest.TestCase):
 
         html = markdown_to_html(markdown)
 
-        self.assertIn("<h1>Heading</h1>", html)
+        self.assertIn('<h1 id="heading">Heading</h1>', html)
         self.assertIn('article-break article-break--large', html)
         self.assertIn('article-break article-break--small', html)
         self.assertIn('<p class="image-block"><img src="./image.png" alt="Alt" loading="lazy" title="Caption" /></p>', html)
@@ -145,6 +152,67 @@ class MarkdownToHtmlTableTests(unittest.TestCase):
         self.assertEqual(html, "<pre><code>| a | b |\n| --- | --- |</code></pre>")
 
 
+class MarkdownHeadingIdTests(unittest.TestCase):
+    """Headings carry ids, so readers can link to a section and the article
+    page can build its table of contents."""
+
+    def test_heading_id_comes_from_its_text(self) -> None:
+        html = markdown_to_html("## Why Terraform?")
+
+        self.assertEqual(html, '<h2 id="why-terraform">Why Terraform?</h2>')
+
+    def test_chinese_heading_keeps_its_characters_and_drops_punctuation(self) -> None:
+        html = markdown_to_html("### 求職時程：前三個月（上）")
+
+        self.assertEqual(html, '<h3 id="求職時程前三個月上">求職時程：前三個月（上）</h3>')
+
+    def test_spaces_between_scripts_become_hyphens(self) -> None:
+        html = markdown_to_html("## 在 AI 時代重新找尋生命的意義")
+
+        self.assertIn('<h2 id="在-ai-時代重新找尋生命的意義">', html)
+
+    def test_inline_markup_is_left_out_of_the_id(self) -> None:
+        html = markdown_to_html("## Using `kubectl` with **EKS** and [Karpenter](https://karpenter.sh)")
+
+        self.assertIn('<h2 id="using-kubectl-with-eks-and-karpenter">', html)
+        self.assertIn("<code>kubectl</code>", html)
+
+    def test_repeated_headings_get_numbered_ids(self) -> None:
+        html = markdown_to_html("## Notes\n\n## Notes\n\n### Notes")
+
+        self.assertEqual(re.findall(r'id="([^"]+)"', html), ["notes", "notes-2", "notes-3"])
+
+    def test_heading_matching_a_page_element_id_gets_a_suffix(self) -> None:
+        html = markdown_to_html("## Article Body")
+
+        self.assertIn('<h2 id="article-body-2">', html)
+
+    def test_heading_without_usable_text_falls_back_to_section(self) -> None:
+        html = markdown_to_html("## ???\n\n## !!!")
+
+        self.assertEqual(re.findall(r'id="([^"]+)"', html), ["section", "section-2"])
+
+    def test_markup_in_a_heading_cannot_break_out_of_the_id_attribute(self) -> None:
+        html = markdown_to_html('## "><img src=x onerror=alert(1)>')
+
+        self.assertEqual(
+            html,
+            '<h2 id="img-srcx-onerroralert1">&quot;&gt;&lt;img src=x onerror=alert(1)&gt;</h2>',
+        )
+
+    def test_hash_without_a_space_is_not_a_heading(self) -> None:
+        html = markdown_to_html("Closing words.\n\n#SpeakUpForTaiwan")
+
+        self.assertEqual(html, "<p>Closing words.</p>\n<p>#SpeakUpForTaiwan</p>")
+
+    def test_reserved_ids_cover_every_id_on_the_article_pages(self) -> None:
+        root = Path(__file__).resolve().parents[1]
+        for page in ("site/article.html", "site-eng/article.html"):
+            ids = set(re.findall(r'\bid="([^"]+)"', (root / page).read_text(encoding="utf-8")))
+            self.assertTrue(ids, page)
+            self.assertLessEqual(ids, RESERVED_HEADING_IDS, f"{page} has ids missing from RESERVED_HEADING_IDS")
+
+
 class LocalAssetResolutionTests(unittest.TestCase):
     def test_invalid_filesystem_chars_are_rejected_for_assets(self) -> None:
         with self.assertRaisesRegex(
@@ -201,6 +269,137 @@ class LocalAssetResolutionTests(unittest.TestCase):
             rewritten,
             "assets/articles/reviews/Anime_Manga/Attack_on_Titan/Humanity_Part1_Philosophy/Shared/manga_1st_cover.png",
         )
+
+
+def exif_block(entries: list[tuple[int, int, object]], byte_order: str = "<") -> bytes:
+    """Build EXIF metadata (a TIFF structure) from (tag, type, value) entries.
+
+    Type 3 (SHORT) takes an int; type 5 (RATIONAL) takes a (numerator, denominator) pair.
+    """
+    header = (b"II" if byte_order == "<" else b"MM") + struct.pack(byte_order + "HI", 42, 8)
+    data_offset = 8 + 2 + 12 * len(entries) + 4
+    directory = struct.pack(byte_order + "H", len(entries))
+    data = b""
+    for tag, field_type, value in entries:
+        if field_type == 3:
+            directory += struct.pack(byte_order + "HHIHH", tag, 3, 1, value, 0)
+        else:
+            directory += struct.pack(byte_order + "HHII", tag, 5, 1, data_offset + len(data))
+            data += struct.pack(byte_order + "II", *value)
+    return header + directory + struct.pack(byte_order + "I", 0) + data
+
+
+def png_bytes(width: int, height: int, exif: bytes | None = None) -> bytes:
+    def chunk(kind: bytes, payload: bytes) -> bytes:
+        return struct.pack(">I", len(payload)) + kind + payload + b"\0\0\0\0"
+
+    data = b"\x89PNG\r\n\x1a\n" + chunk(b"IHDR", struct.pack(">IIBBBBB", width, height, 8, 6, 0, 0, 0))
+    if exif is not None:
+        data += chunk(b"eXIf", exif)
+    return data + chunk(b"IDAT", b"\0" * 16) + chunk(b"IEND", b"")
+
+
+def jpeg_bytes(width: int, height: int, exif: bytes | None = None, frame_marker: int = 0xC0) -> bytes:
+    def segment(marker: int, payload: bytes) -> bytes:
+        return bytes([0xFF, marker]) + struct.pack(">H", len(payload) + 2) + payload
+
+    data = b"\xff\xd8" + segment(0xE0, b"JFIF\0\1\1\0\0\1\0\1\0\0")
+    if exif is not None:
+        data += segment(0xE1, b"Exif\0\0" + exif)
+    frame = struct.pack(">BHHB", 8, height, width, 1) + b"\1\x11\0"
+    return data + segment(0xDB, b"\0" * 65) + segment(frame_marker, frame) + b"\xff\xd9"
+
+
+ORIENTATION, X_RESOLUTION, Y_RESOLUTION, RESOLUTION_UNIT = 0x0112, 0x011A, 0x011B, 0x0128
+SCREENSHOT_72_DPI = [(ORIENTATION, 3, 1), (X_RESOLUTION, 5, (72, 1)), (Y_RESOLUTION, 5, (72, 1)), (RESOLUTION_UNIT, 3, 2)]
+SCREENSHOT_144_DPI = [(X_RESOLUTION, 5, (144, 1)), (Y_RESOLUTION, 5, (144, 1)), (RESOLUTION_UNIT, 3, 2)]
+
+
+class ImageSizeTests(unittest.TestCase):
+    def setUp(self) -> None:
+        self.tempdir = tempfile.TemporaryDirectory()
+        self.addCleanup(self.tempdir.cleanup)
+        self.root = Path(self.tempdir.name)
+
+    def write(self, name: str, data: bytes) -> Path:
+        path = self.root / name
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_bytes(data)
+        return path
+
+    def test_png_size_comes_from_its_header(self) -> None:
+        self.assertEqual(read_image_size(self.write("a.png", png_bytes(1200, 800))), (1200, 800))
+
+    def test_png_with_72_dpi_exif_keeps_its_size(self) -> None:
+        path = self.write("a.png", png_bytes(1200, 800, exif_block(SCREENSHOT_72_DPI)))
+
+        self.assertEqual(read_image_size(path), (1200, 800))
+
+    def test_png_with_144_dpi_exif_has_no_size(self) -> None:
+        path = self.write("a.png", png_bytes(1200, 800, exif_block(SCREENSHOT_144_DPI)))
+
+        self.assertIsNone(read_image_size(path))
+
+    def test_jpeg_size_comes_from_its_frame_header(self) -> None:
+        baseline = self.write("a.jpg", jpeg_bytes(640, 480, exif_block(SCREENSHOT_72_DPI, byte_order=">")))
+        progressive = self.write("b.jpeg", jpeg_bytes(320, 200, frame_marker=0xC2))
+
+        self.assertEqual(read_image_size(baseline), (640, 480))
+        self.assertEqual(read_image_size(progressive), (320, 200))
+
+    def test_quarter_turned_jpeg_has_no_size(self) -> None:
+        for byte_order in ("<", ">"):
+            with self.subTest(byte_order=byte_order):
+                path = self.write("a.jpg", jpeg_bytes(640, 480, exif_block([(ORIENTATION, 3, 6)], byte_order)))
+
+                self.assertIsNone(read_image_size(path))
+
+    def test_unknown_broken_and_missing_files_have_no_size(self) -> None:
+        self.assertIsNone(read_image_size(self.write("a.gif", b"GIF89a\x10\x00\x10\x00")))
+        self.assertIsNone(read_image_size(self.write("b.png", png_bytes(1200, 800)[:20])))
+        self.assertIsNone(read_image_size(self.write("c.jpg", jpeg_bytes(640, 480)[:30])))
+        self.assertIsNone(read_image_size(self.write("d.png", png_bytes(0, 800))))
+        self.assertIsNone(read_image_size(self.root / "missing.png"))
+
+    def test_local_images_get_width_and_height(self) -> None:
+        self.write("reviews/Movie/Shared/中文 圖.png", png_bytes(1200, 800))
+        html = (
+            '<p class="image-block"><img src="assets/articles/reviews/Movie/Shared/'
+            '%E4%B8%AD%E6%96%87%20%E5%9C%96.png" alt="Alt" loading="lazy" /></p>'
+        )
+
+        self.assertEqual(
+            add_image_dimensions(html, content_dir=self.root),
+            '<p class="image-block"><img src="assets/articles/reviews/Movie/Shared/'
+            '%E4%B8%AD%E6%96%87%20%E5%9C%96.png" width="1200" height="800" alt="Alt" loading="lazy" /></p>',
+        )
+
+    def test_double_density_images_get_half_their_pixel_size(self) -> None:
+        self.write("others/Part1/card@2x.png", png_bytes(1200, 1672))
+        for src in ("card@2x.png", "card%402x.png"):
+            with self.subTest(src=src):
+                tag = f'<img src="assets/articles/others/Part1/{src}" alt="" loading="lazy" />'
+
+                self.assertEqual(
+                    add_image_dimensions(tag, content_dir=self.root),
+                    f'<img src="assets/articles/others/Part1/{src}" width="600" height="836" alt="" loading="lazy" />',
+                )
+
+    def test_other_images_are_left_alone(self) -> None:
+        self.write("content/plain.png", png_bytes(1200, 800))
+        self.write("content/retina.png", png_bytes(1200, 800, exif_block(SCREENSHOT_144_DPI)))
+        self.write("outside.png", png_bytes(10, 10))
+        tags = [
+            '<img src="https://example.com/a.png" alt="" loading="lazy" />',
+            '<img src="assets/articles/missing.png" alt="" loading="lazy" />',
+            '<img src="assets/articles/../outside.png" alt="" loading="lazy" />',
+            '<img src="assets/articles/retina.png" alt="" loading="lazy" />',
+            '<img src="assets/articles/plain.png" width="600" alt="" loading="lazy" />',
+        ]
+
+        for tag in tags:
+            with self.subTest(tag=tag):
+                self.assertEqual(add_image_dimensions(tag, content_dir=self.root / "content"), tag)
 
 
 class ArticleMetadataTests(unittest.TestCase):
@@ -408,6 +607,67 @@ class SearchAndSeriesCoverTests(unittest.TestCase):
 
         self.assertEqual(index_item["preview_image"], "/assets/custom-cover.jpg")
         self.assertEqual(index_item["series_preview_image"], "/assets/custom-cover.jpg")
+
+
+class SeriesLinkTests(unittest.TestCase):
+    """Cover build_series_links: neighbours and the part total that article
+    pages show as "Part 2 of 3"."""
+
+    @staticmethod
+    def _item(article_id: str, part_number: int | None, published_at: str = "2026-01-01", lang: str = "en") -> dict:
+        return {
+            "id": article_id,
+            "title": article_id,
+            "lang": lang,
+            "series_id": "demo-series",
+            "series_order": None,
+            "part_number": part_number,
+            "published_at": published_at,
+            "page_url": f"article.html?id={article_id}&lang={lang}",
+        }
+
+    def test_part_total_is_highest_part_number_and_skips_unnumbered_articles(self) -> None:
+        items = [
+            self._item("part-1", 1),
+            self._item("part-2", 2),
+            self._item("part-3", 3),
+            self._item("extra-essay", None, published_at="2026-02-01"),
+        ]
+
+        build_series_links(items)
+
+        self.assertEqual([item["part_total"] for item in items], [3, 3, 3, 3])
+        self.assertEqual(items[2]["series_next"]["id"], "extra-essay")
+        self.assertEqual(items[3]["series_previous"]["id"], "part-3")
+        self.assertIsNone(items[3]["series_next"])
+
+    def test_series_without_part_numbers_has_no_part_total(self) -> None:
+        items = [
+            self._item("first", None, published_at="2026-01-01"),
+            self._item("second", None, published_at="2026-02-01"),
+        ]
+
+        build_series_links(items)
+
+        self.assertEqual([item["part_total"] for item in items], [None, None])
+        self.assertIsNone(items[0]["series_previous"])
+        self.assertEqual(items[0]["series_next"]["id"], "second")
+        self.assertEqual(items[1]["series_previous"]["id"], "first")
+        self.assertIsNone(items[1]["series_next"])
+
+    def test_part_total_is_counted_per_language(self) -> None:
+        # A translation that so far covers parts 1 and 2 says "of 2", not "of 3".
+        items = [
+            self._item("part-1", 1),
+            self._item("part-2", 2),
+            self._item("part-3", 3),
+            self._item("part-1", 1, lang="zh"),
+            self._item("part-2", 2, lang="zh"),
+        ]
+
+        build_series_links(items)
+
+        self.assertEqual([item["part_total"] for item in items], [3, 3, 3, 2, 2])
 
 
 class SitemapGenerationTests(unittest.TestCase):

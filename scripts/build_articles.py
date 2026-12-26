@@ -10,6 +10,7 @@ Outputs (main site — all articles):
 - site/data/articles.index.json
 - site/data/articles.search.json
 - site/data/articles/<lang>/<id>.json
+- site/article/<lang>/<id>.html (article.html with the article's share tags)
 - site/rss.xml
 - site/zh/rss.xml
 - copied article assets under site/assets/articles/
@@ -18,6 +19,7 @@ Outputs (engineering site — technical articles only):
 - site-eng/data/articles.index.json
 - site-eng/data/articles.search.json
 - site-eng/data/articles/<lang>/<id>.json
+- site-eng/article/<lang>/<id>.html
 - site-eng/rss.xml
 - copied technical article assets under site-eng/assets/articles/
 """
@@ -34,7 +36,7 @@ from datetime import date, datetime, timezone
 from html import escape, unescape
 from pathlib import Path
 from typing import Any
-from urllib.parse import quote
+from urllib.parse import quote, unquote
 
 if __package__ in (None, ""):
     # Running as a script (``python3 scripts/build_articles.py``): the
@@ -49,6 +51,7 @@ from scripts.articles_core.frontmatter import (
     parse_frontmatter_value,
     split_frontmatter,
 )
+from scripts.articles_core.images import read_image_size
 from scripts.articles_core.markdown import (
     IMAGE_INLINE_RE,
     IMAGE_ONLY_LINE_RE,
@@ -70,6 +73,7 @@ from scripts.articles_core.paths import (
     slugify,
     validate_filesystem_safe_rel_path,
 )
+from scripts.articles_core.share_pages import SHARE_PAGE_DIRNAME, write_share_pages
 
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -86,6 +90,9 @@ SEARCH_INDEX_PATH = DATA_DIR / "articles.search.json"
 RSS_EN_PATH = SITE_DIR / "rss.xml"
 RSS_ZH_PATH = SITE_DIR / "zh" / "rss.xml"
 SITEMAP_PATH = SITE_DIR / "sitemap.xml"
+# article.html is also the template for the per-article share pages.
+ARTICLE_TEMPLATE_PATH = SITE_DIR / "article.html"
+SHARE_PAGES_DIR = SITE_DIR / SHARE_PAGE_DIRNAME
 
 # Engineering site output paths (technical articles only)
 ENG_SITE_DIR = ROOT / "site-eng"
@@ -96,6 +103,8 @@ ENG_INDEX_PATH = ENG_DATA_DIR / "articles.index.json"
 ENG_SEARCH_INDEX_PATH = ENG_DATA_DIR / "articles.search.json"
 ENG_RSS_PATH = ENG_SITE_DIR / "rss.xml"
 ENG_SITEMAP_PATH = ENG_SITE_DIR / "sitemap.xml"
+ENG_ARTICLE_TEMPLATE_PATH = ENG_SITE_DIR / "article.html"
+ENG_SHARE_PAGES_DIR = ENG_SITE_DIR / SHARE_PAGE_DIRNAME
 
 SUPPORTED_LANGS = {"en", "zh"}
 SUPPORTED_CATEGORIES = {"technical", "review", "other"}
@@ -640,6 +649,50 @@ def rewrite_html_links(html_text: str, source_rel: Path, source_to_page: dict[st
     return pattern.sub(replacer, html_text)
 
 
+# ``card@2x.png`` holds twice the pixels it is meant to be shown at, so its
+# text stays sharp on high-density screens.
+PIXEL_DENSITY_SUFFIX = re.compile(r"@([2-4])x$")
+
+
+def pixel_density(path: Path) -> int:
+    """Return how many file pixels make one CSS pixel: 2 for ``name@2x.png``, else 1."""
+    match = PIXEL_DENSITY_SUFFIX.search(path.stem)
+    return int(match.group(1)) if match else 1
+
+
+def add_image_dimensions(html_text: str, content_dir: Path = CONTENT_DIR) -> str:
+    """Give each local article image the width and height of its file.
+
+    The browser can then save each image's space before it loads, so
+    lazy images do not push the text down mid-read or mid-jump. A file
+    named like ``name@2x.png`` gets its pixel size divided by that
+    density, so it is shown at the size it was drawn for. Images whose
+    size cannot be read, or that browsers may draw at another size (see
+    ``read_image_size``), keep sizing themselves on load.
+    """
+    content_root = content_dir.resolve()
+
+    def replacer(match: re.Match[str]) -> str:
+        tag = match.group(0)
+        if re.search(r"\s(?:width|height)=", tag):
+            return tag
+        src_match = re.search(r'\ssrc="(assets/articles/[^"#?]+)"', tag)
+        if not src_match:
+            return tag
+        rel_path = unquote(unescape(src_match.group(1)).removeprefix("assets/articles/"))
+        image_path = (content_root / rel_path).resolve()
+        if not image_path.is_relative_to(content_root):
+            return tag
+        size = read_image_size(image_path)
+        if size is None:
+            return tag
+        density = pixel_density(image_path)
+        width, height = (max(1, round(side / density)) for side in size)
+        return f'{tag[:src_match.end()]} width="{width}" height="{height}"{tag[src_match.end():]}'
+
+    return re.sub(r"<img\b[^>]*>", replacer, html_text)
+
+
 def extract_first_local_image_src(html_text: str) -> str | None:
     for match in re.finditer(r'<img[^>]+src="([^"]+)"', html_text):
         src = unescape(match.group(1))
@@ -742,8 +795,13 @@ def build_series_links(index_items: list[dict[str, Any]]) -> None:
     for group_items in groups.values():
         group_items.sort(key=series_sort_key)
         total = len(group_items)
+        # The highest part number in this language, so an article page can say
+        # "Part 2 of 3". Articles without a part number (extra essays that sit
+        # in a series) do not count, and a series with none has no part total.
+        part_numbers = [item["part_number"] for item in group_items if item.get("part_number") is not None]
+        part_total = max(part_numbers) if part_numbers else None
         for idx, item in enumerate(group_items):
-            item["part_total"] = total
+            item["part_total"] = part_total
             prev_item = group_items[idx - 1] if idx > 0 else None
             next_item = group_items[idx + 1] if idx < total - 1 else None
             item["series_previous"] = (
@@ -847,7 +905,9 @@ def build_payloads(records: list[ArticleRecord], tag_labels: dict[str, Any]) -> 
     for record in records:
         key = (record.lang, record.id)
         index_item = index_lookup[key]
-        rewritten_html = rewrite_html_links(record.body_html, record.source_rel, source_to_page)
+        rewritten_html = add_image_dimensions(
+            rewrite_html_links(record.body_html, record.source_rel, source_to_page)
+        )
         rewritten_html_by_key[key] = rewritten_html
         index_item["preview_image"] = index_item.get("cover_image") or extract_first_local_image_src(rewritten_html)
 
@@ -1060,6 +1120,14 @@ def write_outputs(payloads: dict[str, Any], site_config: dict[str, str]) -> None
     for (lang, article_id), detail in payloads["details"].items():
         out_path = ARTICLES_DATA_DIR / lang / f"{article_id}.json"
         write_json(out_path, detail)
+    write_share_pages(
+        payloads["details"].values(),
+        template_path=ARTICLE_TEMPLATE_PATH,
+        out_dir=SHARE_PAGES_DIR,
+        site_dir=SITE_DIR,
+        site_url=site_config["site_url"],
+        url_prefix="/",
+    )
     write_rss(payloads["index"], site_config)
     write_sitemap(payloads["index"], site_config)
 
@@ -1129,6 +1197,15 @@ def write_engineering_outputs(payloads: dict[str, Any], site_config: dict[str, s
     for (lang, article_id), detail in payloads["details"].items():
         out_path = ENG_ARTICLES_DATA_DIR / lang / f"{article_id}.json"
         write_json(out_path, detail)
+    # Images resolve against the main site tree, which holds every article asset.
+    write_share_pages(
+        payloads["details"].values(),
+        template_path=ENG_ARTICLE_TEMPLATE_PATH,
+        out_dir=ENG_SHARE_PAGES_DIR,
+        site_dir=SITE_DIR,
+        site_url=site_config["site_url"],
+        url_prefix="/engineer/",
+    )
     write_engineering_rss(payloads["index"], site_config)
     write_engineering_sitemap(payloads["index"], site_config)
 
@@ -1157,6 +1234,7 @@ def main() -> None:
     print(f"Wrote index: {INDEX_PATH.relative_to(ROOT)}")
     print(f"Wrote search index: {SEARCH_INDEX_PATH.relative_to(ROOT)}")
     print(f"Wrote details dir: {ARTICLES_DATA_DIR.relative_to(ROOT)}")
+    print(f"Wrote share pages: {SHARE_PAGES_DIR.relative_to(ROOT)}")
     print(f"Copied assets: {ASSETS_ARTICLES_DIR.relative_to(ROOT)}")
     print(f"Wrote RSS: {RSS_EN_PATH.relative_to(ROOT)} and {RSS_ZH_PATH.relative_to(ROOT)}")
     print(f"Wrote sitemap: {SITEMAP_PATH.relative_to(ROOT)}")
@@ -1191,6 +1269,7 @@ def main() -> None:
     print(f"Wrote eng index: {ENG_INDEX_PATH.relative_to(ROOT)}")
     print(f"Wrote eng search index: {ENG_SEARCH_INDEX_PATH.relative_to(ROOT)}")
     print(f"Wrote eng details dir: {ENG_ARTICLES_DATA_DIR.relative_to(ROOT)}")
+    print(f"Wrote eng share pages: {ENG_SHARE_PAGES_DIR.relative_to(ROOT)}")
     print(f"Copied eng assets: {ENG_ASSETS_ARTICLES_DIR.relative_to(ROOT)}")
     print(f"Wrote eng RSS: {ENG_RSS_PATH.relative_to(ROOT)}")
     print(f"Wrote eng sitemap: {ENG_SITEMAP_PATH.relative_to(ROOT)}")

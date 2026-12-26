@@ -1,0 +1,95 @@
+<!doctype html>
+<html lang="zh-Hant-TW">
+<head>
+<meta charset="utf-8">
+<meta name="output" content="content/articles/others/Cross_Border_Remote_Job_Search_2026/Part1/auto-apply-blockers@2x.png">
+<title>AI 自動填投遞書</title>
+<link rel="stylesheet" href="../shared.css">
+<script src="../measure.js" defer></script>
+<style>
+  .tiers {
+    margin-top: 14px;
+    list-style: none;
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+  }
+  .tiers li {
+    display: flex;
+    align-items: center;
+    gap: 14px;
+  }
+  .tier-name {
+    flex: none;
+    padding: 4px 12px;
+    border-radius: 10px;
+    background: var(--blue-tint);
+    color: var(--blue);
+    font-size: 24px;
+    font-weight: 600;
+  }
+  .tier-text {
+    font-size: 25px;
+  }
+  .note {
+    margin-top: 12px;
+    font-size: 24px;
+    color: var(--ink-soft);
+  }
+  .blocks {
+    margin-top: 6px;
+    list-style: none;
+  }
+  .blocks li {
+    padding: 14px 0;
+  }
+  .blocks li + li {
+    border-top: 2px solid var(--line);
+  }
+  .blocks li:last-child {
+    padding-bottom: 0;
+  }
+  .block-title {
+    font-size: 28px;
+    font-weight: 600;
+    line-height: 1.35;
+  }
+  .block-fix {
+    margin-top: 2px;
+    font-size: 25px;
+    color: var(--ink-soft);
+  }
+  .block-left {
+    font-size: 24px;
+    font-weight: 600;
+    color: var(--brown);
+  }
+</style>
+</head>
+<body>
+<main class="canvas">
+  <p class="eyebrow">我的做法・第二部分</p>
+  <h1 class="title">AI 自動填投遞書</h1>
+  <p class="subtitle">多半沒有 API，只能開本機瀏覽器讓 AI 填</p>
+  <div class="stack">
+    <section class="card">
+      <h2 class="heading">個人資料分三層，省 token</h2>
+      <ol class="tiers">
+        <li><span class="tier-name">第一層</span><span class="tier-text">姓名、地址、電話等標準答案</span></li>
+        <li><span class="tier-name">第二層</span><span class="tier-text">簡答式資料：經驗、重要成就</span></li>
+        <li><span class="tier-name">第三層</span><span class="tier-text">完整個人資料，最耗 token</span></li>
+      </ol>
+      <p class="note">由上往下找，找到答案就停</p>
+    </section>
+    <section class="card">
+      <h2 class="heading">三種機器人阻擋</h2>
+      <ul class="blocks">
+        <li><p class="block-title">要先註冊帳號</p><p class="block-fix">串接 Bitwarden 註冊帳號、管理密碼</p></li>
+        <li><p class="block-title">被判定是機器人</p><p class="block-fix">不用 headless，改用平常的瀏覽器</p><p class="block-left">仍有兩到三成網站被擋</p></li>
+        <li><p class="block-title">跳出 CAPTCHA</p><p class="block-fix">跳出電腦通知，改用人工處理</p><p class="block-left">人得待在電腦旁</p></li>
+      </ul>
+    </section>
+  </div>
+</main>
+</body>
+</html>

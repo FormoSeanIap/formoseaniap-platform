@@ -1,0 +1,113 @@
+/*
+ * Shared look for the article images rendered by scripts/render_article_images.py.
+ * Colors come from the existing charts in the job search series, so new images
+ * sit next to them as one set. Sizes are CSS pixels on a 600px canvas, which
+ * the script renders at 2x. On a phone the canvas shrinks to about 290px, so
+ * keep body text at 26px or more (about 13px on screen).
+ */
+:root {
+  --page: #f7f8fb;
+  --card: #ffffff;
+  --ink: #18253b;
+  --ink-soft: #46556d;
+  --blue: #2359b9;
+  --blue-tint: #e6edf8;
+  --green: #187061;
+  --green-tint: #dfefea;
+  --brown: #985408;
+  --callout: #fff3df;
+  --line: #dde4ee;
+  --connector: #aabad2;
+}
+
+* {
+  box-sizing: border-box;
+  margin: 0;
+  padding: 0;
+}
+
+html,
+body {
+  background: var(--page);
+}
+
+body {
+  width: 600px;
+  font-family: -apple-system, BlinkMacSystemFont, "PingFang TC", "Noto Sans TC", sans-serif;
+  color: var(--ink);
+  line-height: 1.45;
+  -webkit-font-smoothing: antialiased;
+}
+
+.canvas {
+  width: 600px;
+  padding: 40px 36px;
+}
+
+.eyebrow {
+  font-size: 24px;
+  font-weight: 600;
+  color: var(--blue);
+}
+
+.title {
+  margin-top: 6px;
+  font-size: 44px;
+  font-weight: 600;
+  line-height: 1.25;
+}
+
+.subtitle {
+  margin-top: 8px;
+  font-size: 26px;
+  color: var(--ink-soft);
+}
+
+.stack {
+  margin-top: 28px;
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+}
+
+.card {
+  background: var(--card);
+  border-radius: 20px;
+  padding: 22px 26px;
+}
+
+.label {
+  font-size: 24px;
+  font-weight: 600;
+  color: var(--blue);
+}
+
+.heading {
+  font-size: 32px;
+  font-weight: 600;
+  line-height: 1.3;
+}
+
+.body {
+  margin-top: 4px;
+  font-size: 26px;
+  color: var(--ink-soft);
+}
+
+.callout {
+  margin-top: 24px;
+  background: var(--callout);
+  border-radius: 20px;
+  padding: 20px 26px;
+}
+
+.callout-title {
+  font-size: 26px;
+  font-weight: 600;
+  color: var(--brown);
+}
+
+.callout-body {
+  margin-top: 4px;
+  font-size: 26px;
+}

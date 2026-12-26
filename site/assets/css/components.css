@@ -545,8 +545,14 @@
   margin-left: auto;
 }
 
+/* The cards after the article: two fixed slots, the previous part always
+   on the left and the next part (or, after a series' last article, the end
+   card) always on the right, so going forward is in the same place on every
+   page. After a series' first article a start card leading to the series
+   home holds the left slot instead, the mirror of the end card. */
 .series-pager {
   display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
   gap: var(--space-3);
   margin-top: var(--space-3);
 }
@@ -555,12 +561,10 @@
   display: none;
 }
 
-.series-pager--both {
-  grid-template-columns: repeat(2, minmax(0, 1fr));
-}
-
 .series-pager-link {
+  position: relative;
   display: grid;
+  grid-row: 1;
   align-content: start;
   gap: var(--space-1);
   padding: var(--space-3) var(--space-4);
@@ -571,7 +575,15 @@
     background-color var(--motion-fast) var(--ease-standard);
 }
 
-.series-pager-link--next {
+.series-pager-link--previous,
+.series-pager-link--start {
+  grid-column: 1;
+}
+
+.series-pager-link--next,
+.series-pager-link--end {
+  grid-column: 2;
+  text-align: right;
   border-color: var(--accent-soft);
   background-image: var(--series-background);
 }
@@ -582,10 +594,6 @@
   background-color: var(--hover-fill-strong);
 }
 
-.series-pager--both .series-pager-link--next {
-  text-align: right;
-}
-
 .series-pager-label {
   font-size: var(--step--1);
   letter-spacing: 0.08em;
@@ -593,8 +601,19 @@
   color: var(--text-soft);
 }
 
-.series-pager-link--next .series-pager-label {
+.series-pager-link--next .series-pager-label,
+.series-pager-link--end .series-pager-label {
   color: var(--accent);
+}
+
+/* The start and end cards' labels are sentences ("This is the first part"),
+   so they keep their case and normal letter spacing, and break into even
+   lines in a narrow slot. */
+.series-pager-link--start .series-pager-label,
+.series-pager-link--end .series-pager-label {
+  letter-spacing: normal;
+  text-transform: none;
+  text-wrap: balance;
 }
 
 .series-pager-title {
@@ -603,41 +622,517 @@
   font-weight: 700;
   line-height: 1.4;
   color: var(--text);
+  /* Even lines rather than a long first line and a stub of a second one. */
+  text-wrap: balance;
 }
 
-/* The same cards at the top of the article block: smaller, and with
-   neither card emphasised, so the article itself still starts near the top
-   of the page. Both sets sit inside the block and share its edges; the
-   space below these mirrors the space above the cards after the article. */
-.series-pager--top {
-  /* Same column gap as the cards after the article, so the two pairs line
-     up exactly; stacked on phones, they sit a little closer together. */
-  row-gap: var(--space-2);
-  margin-top: 0;
+/* The neighbour's part on a line of its own. Only the compact previous card
+   after the body shows it, on phones, in place of the title. */
+.series-pager-part {
+  display: none;
+  font-family: var(--font-serif);
+  font-size: var(--step-1);
+  font-weight: 700;
+  line-height: 1.4;
+  color: var(--text);
+}
+
+/* The series list at the top of the article block: every article in the
+   series in reading order, this one marked and the next one labelled, so a
+   reader sees how long the series is and where this article sits before
+   starting. Quieter than the cards after the article: no accent border and
+   body-size titles, so the article itself still starts near the top. */
+.series-list {
+  display: grid;
+  gap: var(--space-1);
   margin-bottom: var(--space-3);
-}
-
-.series-pager--top .series-pager-link {
-  gap: 0.2rem;
   padding: var(--space-2) var(--space-3);
+  border: 1px solid var(--line-strong);
+  border-radius: var(--radius);
+  background-color: var(--surface-soft);
 }
 
-.series-pager--top .series-pager-link--next {
-  border-color: var(--line-strong);
-  background-image: none;
+.series-list[hidden],
+.series-list-item[hidden] {
+  display: none;
 }
 
-.series-pager--top .series-pager-link:hover,
-.series-pager--top .series-pager-link:focus-visible {
-  border-color: var(--accent);
+/* "This series · 13 articles", and at its end the button that shows the
+   rest of a long series. */
+.series-list-header {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  justify-content: space-between;
+  column-gap: var(--space-3);
+  padding: 0 var(--space-1);
 }
 
-.series-pager--top .series-pager-link--next .series-pager-label {
+.series-list-heading {
+  margin: 0;
+  font-size: var(--step--1);
   color: var(--text-soft);
 }
 
-.series-pager--top .series-pager-title {
+.series-list-items {
+  display: grid;
+  gap: 0.15rem;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.series-list-link,
+.series-list-item--current {
+  display: grid;
+  grid-template-columns: 1.4rem minmax(0, 1fr) auto;
+  align-items: baseline;
+  column-gap: var(--space-1);
+  padding: 0.35rem var(--space-1);
+  border-radius: calc(var(--radius) - 6px);
+}
+
+.series-list-link {
+  color: var(--text);
+  transition: background-color var(--motion-fast) var(--ease-standard);
+}
+
+.series-list-link:hover,
+.series-list-link:focus-visible {
+  background-color: var(--hover-fill-strong);
+}
+
+.series-list-link:hover .series-list-title,
+.series-list-link:focus-visible .series-list-title {
+  text-decoration: underline;
+  text-decoration-thickness: 1px;
+  text-underline-offset: 0.3em;
+}
+
+/* The current article: not a link, in bold, on a light fill. */
+.series-list-item--current {
+  background-color: var(--hover-fill);
+}
+
+.series-list-number {
+  font-size: var(--step--1);
+  font-variant-numeric: tabular-nums;
+  text-align: center;
+  color: var(--text-soft);
+}
+
+.series-list-title {
+  font-family: var(--font-serif);
   font-size: var(--step-0);
+  line-height: 1.45;
+}
+
+.series-list-item--current .series-list-title {
+  font-weight: 700;
+}
+
+.series-list-badge,
+.series-list-next {
+  font-size: var(--step--1);
+  white-space: nowrap;
+}
+
+.series-list-badge {
+  padding: 0.05rem 0.55rem;
+  border: 1px solid var(--line-strong);
+  border-radius: 999px;
+  color: var(--text-soft);
+}
+
+.series-list-next {
+  color: var(--accent);
+}
+
+/* "Show all": a plain text button, like the article text links. */
+.series-list-toggle {
+  min-height: 2rem;
+  padding: 0;
+  border: 0;
+  background: none;
+  font: inherit;
+  font-size: var(--step--1);
+  color: var(--text-soft);
+  text-decoration: underline;
+  text-decoration-color: var(--line-strong);
+  text-decoration-thickness: 1px;
+  text-underline-offset: 0.3em;
+  cursor: pointer;
+  transition: color var(--motion-fast) var(--ease-standard),
+    text-decoration-color var(--motion-fast) var(--ease-standard);
+}
+
+.series-list-toggle:hover,
+.series-list-toggle:focus-visible {
+  color: var(--text);
+  text-decoration-color: currentColor;
+}
+
+/* Table of contents for long articles. articles.js renders three forms and
+   these rules show the one that fits: from 1100px up, a sticky column
+   beside the article; below that, a collapsed list at the top of the
+   article block plus a floating button that opens the list in a bottom
+   sheet. All three share the list styles. */
+.article-toc,
+.article-toc-inline[hidden],
+.article-toc-button[hidden] {
+  display: none;
+}
+
+.article-toc-list,
+.article-toc-sublist {
+  display: grid;
+  gap: 0.1rem;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.article-toc-sublist {
+  margin-block: 0.1rem 0.3rem;
+}
+
+.article-toc-link {
+  display: block;
+  padding: 0.3rem var(--space-1) 0.3rem var(--space-2);
+  border-left: 2px solid var(--line);
+  border-radius: 0;
+  font-size: var(--step--1);
+  line-height: 1.45;
+  color: var(--text-soft);
+  text-decoration: none;
+  transition: color var(--motion-fast) var(--ease-standard),
+    border-color var(--motion-fast) var(--ease-standard),
+    background-color var(--motion-fast) var(--ease-standard);
+}
+
+.article-toc-sublist .article-toc-link,
+.article-toc-item--orphan .article-toc-link {
+  padding-left: calc(var(--space-2) + var(--space-3));
+}
+
+.article-toc-link:hover,
+.article-toc-link:focus-visible {
+  background-color: var(--hover-fill);
+  color: var(--text);
+}
+
+/* The section being read: the reader's place in the article. */
+.article-toc-link.is-active {
+  border-left-color: var(--accent);
+  color: var(--accent);
+  font-weight: 700;
+}
+
+.article-toc-title {
+  margin: 0 0 var(--space-1);
+  padding-left: calc(var(--space-2) + 2px);
+  font-size: var(--step--1);
+  font-weight: 700;
+  color: var(--text);
+}
+
+/* Below 1100px: one line at the top of the article block, after the series
+   list, that opens into the whole list. Together they end with the same
+   space before the article text as the series list alone. */
+.article-toc-inline {
+  margin-bottom: var(--space-3);
+  border: 1px solid var(--line-strong);
+  border-radius: var(--radius);
+  background-color: var(--surface-soft);
+}
+
+.series-list:has(+ .article-toc-inline:not([hidden])) {
+  margin-bottom: 0;
+}
+
+.article-toc-summary {
+  display: flex;
+  align-items: center;
+  gap: var(--space-1);
+  min-height: 2.75rem;
+  padding: var(--space-1) var(--space-3);
+  border-radius: var(--radius);
+  font-size: var(--step--1);
+  color: var(--text-soft);
+  list-style: none;
+  cursor: pointer;
+}
+
+.article-toc-summary::-webkit-details-marker {
+  display: none;
+}
+
+/* A chevron that points down while the list is closed and up when open. */
+.article-toc-summary::after {
+  content: "";
+  width: 0.45rem;
+  height: 0.45rem;
+  margin-left: auto;
+  border-right: 1.5px solid currentColor;
+  border-bottom: 1.5px solid currentColor;
+  transform: translateY(-25%) rotate(45deg);
+  transition: transform var(--motion-fast) var(--ease-standard);
+}
+
+.article-toc-details[open] > .article-toc-summary::after {
+  transform: translateY(25%) rotate(225deg);
+}
+
+.article-toc-summary-label {
+  font-weight: 700;
+  color: var(--text);
+}
+
+.article-toc-summary-count::before {
+  content: "·";
+  margin-right: var(--space-1);
+}
+
+.article-toc-details > .article-toc-list {
+  padding: 0 var(--space-2) var(--space-2);
+}
+
+.article-toc-details .article-toc-link,
+.article-toc-sheet .article-toc-link {
+  padding-block: 0.5rem;
+}
+
+/* The floating button, bottom right. It sits in a zero-height dock at the
+   end of the article section, and the dock sticks to the bottom of the
+   screen. A fixed button would ride along with the page instead, because
+   body keeps a transform from its entrance animation (.page-ready).
+   articles.js adds .is-visible only while the article text is on screen
+   and the list at the top is not. */
+.article-toc-dock {
+  position: sticky;
+  bottom: max(var(--space-3), env(safe-area-inset-bottom));
+  z-index: 7;
+  height: 0;
+}
+
+.article-toc-button {
+  position: absolute;
+  right: 0;
+  bottom: 0;
+  display: inline-flex;
+  align-items: center;
+  gap: 0.45rem;
+  min-height: 2.75rem;
+  padding: 0 var(--space-3);
+  border: 1px solid var(--line-strong);
+  border-radius: 999px;
+  background-color: var(--surface);
+  box-shadow: var(--shadow-strong);
+  font: inherit;
+  font-size: var(--step--1);
+  font-weight: 700;
+  color: var(--text);
+  cursor: pointer;
+  opacity: 0;
+  visibility: hidden;
+  transform: translateY(0.75rem);
+  transition: opacity var(--motion-fast) var(--ease-standard),
+    transform var(--motion-fast) var(--ease-standard),
+    visibility 0s linear var(--motion-fast);
+}
+
+.article-toc-button.is-visible {
+  opacity: 1;
+  visibility: visible;
+  transform: none;
+  transition-delay: 0s;
+}
+
+.article-toc-button:hover {
+  border-color: var(--accent-soft);
+}
+
+.article-toc-button-icon {
+  width: 1rem;
+  height: 1rem;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.6;
+  stroke-linecap: round;
+}
+
+/* The bottom sheet: a modal dialog pinned to the bottom edge, at most 80%
+   of the screen tall, with the list scrolling inside it. */
+.article-toc-sheet {
+  --toc-sheet-max-height: min(80vh, 40rem);
+  width: min(100%, 36rem);
+  max-width: 100%;
+  max-height: var(--toc-sheet-max-height);
+  margin: auto auto 0;
+  padding: 0;
+  border: 1px solid var(--line-strong);
+  border-bottom: 0;
+  border-radius: var(--radius) var(--radius) 0 0;
+  background-color: var(--surface);
+  box-shadow: var(--shadow-strong);
+  color: var(--text);
+}
+
+.article-toc-sheet::backdrop {
+  background-color: rgba(0, 0, 0, 0.5);
+}
+
+.article-toc-sheet-panel {
+  display: flex;
+  flex-direction: column;
+  max-height: var(--toc-sheet-max-height);
+}
+
+.article-toc-sheet-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-2);
+  padding: var(--space-1) var(--space-1) var(--space-1) var(--space-3);
+  border-bottom: 1px solid var(--line);
+}
+
+.article-toc-sheet-title {
+  margin: 0;
+  font-size: var(--step--1);
+  font-weight: 700;
+}
+
+.article-toc-sheet-close {
+  min-height: 2.75rem;
+  padding: 0 var(--space-2);
+  border: 0;
+  background: none;
+  font: inherit;
+  font-size: var(--step--1);
+  color: var(--text-soft);
+  cursor: pointer;
+}
+
+.article-toc-sheet-close:hover,
+.article-toc-sheet-close:focus-visible {
+  color: var(--text);
+}
+
+.article-toc-sheet .article-toc-list {
+  min-height: 0;
+  padding: var(--space-2) var(--space-2) calc(var(--space-3) + env(safe-area-inset-bottom));
+  overflow-y: auto;
+  overscroll-behavior: contain;
+}
+
+/* The page behind the open sheet stays where it is. */
+html.has-toc-sheet {
+  overflow: hidden;
+}
+
+@media (min-width: 1100px) {
+  /* The article narrows to make room for the contents on its right. The
+     column sticks below the header and scrolls on its own when the list is
+     taller than the screen. */
+  .article-layout--toc {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) 15rem;
+    column-gap: var(--space-5);
+    align-items: start;
+  }
+
+  .article-layout--toc > .card,
+  .article-layout--toc > .article-end-actions {
+    grid-column: 1;
+  }
+
+  .article-toc:not([hidden]) {
+    position: sticky;
+    top: calc(var(--site-header-height, 8rem) + var(--space-3));
+    display: block;
+    grid-column: 2;
+    grid-row: 1 / span 2;
+    max-height: calc(100vh - var(--site-header-height, 8rem) - var(--space-3) * 2);
+    overflow-y: auto;
+    overscroll-behavior: contain;
+  }
+
+  .article-toc-inline,
+  .article-toc-dock {
+    display: none;
+  }
+}
+
+/* A jump to a heading (from the contents, a section link or a shared
+   address) stops below the sticky header instead of under it. */
+.article-content :is(h1, h2, h3, h4, h5, h6)[id] {
+  scroll-margin-top: calc(var(--site-header-height, 8rem) + var(--space-3));
+}
+
+/* The "#" after a heading, linking to it (addSectionLinks in articles.js).
+   It shows on hover, so touch screens, which cannot hover, leave it out. */
+.article-content a.heading-anchor {
+  position: relative;
+  margin-left: 0.35em;
+  font-family: var(--font-sans);
+  font-size: 0.7em;
+  font-weight: 400;
+  color: var(--text-soft);
+  text-decoration: none;
+  /* Keep the "#" out of text a reader selects and copies. */
+  user-select: none;
+  opacity: 0;
+  transition: opacity var(--motion-fast) var(--ease-standard),
+    color var(--motion-fast) var(--ease-standard);
+}
+
+.article-content :is(h1, h2, h3, h4, h5, h6):hover > a.heading-anchor,
+.article-content a.heading-anchor[data-copied] {
+  opacity: 1;
+}
+
+.article-content a.heading-anchor:hover {
+  color: var(--text);
+}
+
+/* "Link copied", beside the "#" for a moment after a click. */
+.article-content a.heading-anchor[data-copied]::after {
+  content: attr(data-copied);
+  position: absolute;
+  top: 50%;
+  left: calc(100% + 0.5rem);
+  transform: translateY(-50%);
+  padding: 0.2rem 0.6rem;
+  border-radius: 999px;
+  background-color: var(--text);
+  font-size: var(--step--1);
+  font-weight: 700;
+  line-height: 1.4;
+  color: var(--bg);
+  white-space: nowrap;
+  pointer-events: none;
+}
+
+@media (hover: none) {
+  .article-content a.heading-anchor {
+    display: none;
+  }
+}
+
+@media (max-width: 680px) {
+  /* The header scrolls away on phones, so a heading can sit near the top. */
+  .article-content :is(h1, h2, h3, h4, h5, h6)[id] {
+    scroll-margin-top: var(--space-3);
+  }
+
+  .article-toc-summary {
+    padding-inline: var(--space-2);
+  }
+
+  .article-toc-details > .article-toc-list {
+    padding-inline: var(--space-1);
+  }
 }
 
 .series-context-card {
@@ -1275,16 +1770,91 @@
     scroll-margin-top: var(--space-3);
   }
 
-  .series-pager--both {
-    grid-template-columns: 1fr;
-  }
-
-  .series-pager--both .series-pager-link--next {
-    text-align: left;
+  /* On phones the cards after the article stay side by side: the next
+     part (or the end card) takes the wider slot, and the previous card
+     shrinks to its direction and part number. The bracketed part leaves the
+     labels so they fit on one line, but screen readers still read it. */
+  .series-pager {
+    grid-template-columns: minmax(0, 2fr) minmax(0, 3fr);
+    gap: var(--space-2);
   }
 
   .series-pager-link {
-    padding: var(--space-3);
+    padding: var(--space-2);
+  }
+
+  .series-pager-label-part,
+  .series-pager-link--previous.series-pager-link--has-part .series-pager-title {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    padding: 0;
+    margin: -1px;
+    overflow: hidden;
+    clip: rect(0, 0, 0, 0);
+    white-space: nowrap;
+    border: 0;
+  }
+
+  .series-pager-link--previous .series-pager-label {
+    white-space: nowrap;
+  }
+
+  .series-pager-link--previous.series-pager-link--has-part .series-pager-part {
+    display: block;
+  }
+
+  /* Narrow cards: body-size titles break into fewer, more even lines, and
+     a long English word is hyphenated instead of cut off. */
+  .series-pager-title,
+  .series-pager-part {
+    font-size: var(--step-0);
+  }
+
+  .series-pager-title {
+    -webkit-hyphens: auto;
+    hyphens: auto;
+  }
+
+  .series-pager-link--previous:not(.series-pager-link--has-part) .series-pager-title {
+    display: -webkit-box;
+    -webkit-box-orient: vertical;
+    -webkit-line-clamp: 3;
+    overflow: hidden;
+  }
+
+  /* In the series list the "you are here" badge and the next label follow
+     the title on its last line instead of taking a column, so titles keep
+     the full width. Titles are never cut off: in a series they often differ
+     only at the end ("(上)" and "(下)"). */
+  .series-list {
+    padding: var(--space-1) var(--space-2);
+  }
+
+  .series-list-link,
+  .series-list-item--current {
+    display: block;
+    position: relative;
+    padding-left: calc(var(--space-1) * 2 + 1.2rem);
+  }
+
+  .series-list-number {
+    position: absolute;
+    top: 0.35rem;
+    left: var(--space-1);
+    width: 1.2rem;
+    line-height: calc(var(--step-0) * 1.45);
+  }
+
+  .series-list-title {
+    -webkit-hyphens: auto;
+    hyphens: auto;
+  }
+
+  .series-list-badge,
+  .series-list-next {
+    display: inline-block;
+    margin-left: 0.5em;
   }
 
   .about-snapshot {
