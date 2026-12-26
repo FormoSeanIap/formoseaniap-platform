@@ -1,6 +1,8 @@
+import re
 import unittest
 from pathlib import Path
 
+from scripts.articles_core.markdown import RESERVED_HEADING_IDS
 from scripts.build_articles import (
     ArticleRecord,
     build_payloads,
@@ -64,7 +66,7 @@ class MarkdownToHtmlBreakTests(unittest.TestCase):
 
         html = markdown_to_html(markdown)
 
-        self.assertIn("<h1>Heading</h1>", html)
+        self.assertIn('<h1 id="heading">Heading</h1>', html)
         self.assertIn('article-break article-break--large', html)
         self.assertIn('article-break article-break--small', html)
         self.assertIn('<p class="image-block"><img src="./image.png" alt="Alt" loading="lazy" title="Caption" /></p>', html)
@@ -144,6 +146,67 @@ class MarkdownToHtmlTableTests(unittest.TestCase):
         html = markdown_to_html("```\n| a | b |\n| --- | --- |\n```")
 
         self.assertEqual(html, "<pre><code>| a | b |\n| --- | --- |</code></pre>")
+
+
+class MarkdownHeadingIdTests(unittest.TestCase):
+    """Headings carry ids, so readers can link to a section and the article
+    page can build its table of contents."""
+
+    def test_heading_id_comes_from_its_text(self) -> None:
+        html = markdown_to_html("## Why Terraform?")
+
+        self.assertEqual(html, '<h2 id="why-terraform">Why Terraform?</h2>')
+
+    def test_chinese_heading_keeps_its_characters_and_drops_punctuation(self) -> None:
+        html = markdown_to_html("### 求職時程：前三個月（上）")
+
+        self.assertEqual(html, '<h3 id="求職時程前三個月上">求職時程：前三個月（上）</h3>')
+
+    def test_spaces_between_scripts_become_hyphens(self) -> None:
+        html = markdown_to_html("## 在 AI 時代重新找尋生命的意義")
+
+        self.assertIn('<h2 id="在-ai-時代重新找尋生命的意義">', html)
+
+    def test_inline_markup_is_left_out_of_the_id(self) -> None:
+        html = markdown_to_html("## Using `kubectl` with **EKS** and [Karpenter](https://karpenter.sh)")
+
+        self.assertIn('<h2 id="using-kubectl-with-eks-and-karpenter">', html)
+        self.assertIn("<code>kubectl</code>", html)
+
+    def test_repeated_headings_get_numbered_ids(self) -> None:
+        html = markdown_to_html("## Notes\n\n## Notes\n\n### Notes")
+
+        self.assertEqual(re.findall(r'id="([^"]+)"', html), ["notes", "notes-2", "notes-3"])
+
+    def test_heading_matching_a_page_element_id_gets_a_suffix(self) -> None:
+        html = markdown_to_html("## Article Body")
+
+        self.assertIn('<h2 id="article-body-2">', html)
+
+    def test_heading_without_usable_text_falls_back_to_section(self) -> None:
+        html = markdown_to_html("## ???\n\n## !!!")
+
+        self.assertEqual(re.findall(r'id="([^"]+)"', html), ["section", "section-2"])
+
+    def test_markup_in_a_heading_cannot_break_out_of_the_id_attribute(self) -> None:
+        html = markdown_to_html('## "><img src=x onerror=alert(1)>')
+
+        self.assertEqual(
+            html,
+            '<h2 id="img-srcx-onerroralert1">&quot;&gt;&lt;img src=x onerror=alert(1)&gt;</h2>',
+        )
+
+    def test_hash_without_a_space_is_not_a_heading(self) -> None:
+        html = markdown_to_html("Closing words.\n\n#SpeakUpForTaiwan")
+
+        self.assertEqual(html, "<p>Closing words.</p>\n<p>#SpeakUpForTaiwan</p>")
+
+    def test_reserved_ids_cover_every_id_on_the_article_pages(self) -> None:
+        root = Path(__file__).resolve().parents[1]
+        for page in ("site/article.html", "site-eng/article.html"):
+            ids = set(re.findall(r'\bid="([^"]+)"', (root / page).read_text(encoding="utf-8")))
+            self.assertTrue(ids, page)
+            self.assertLessEqual(ids, RESERVED_HEADING_IDS, f"{page} has ids missing from RESERVED_HEADING_IDS")
 
 
 class LocalAssetResolutionTests(unittest.TestCase):
