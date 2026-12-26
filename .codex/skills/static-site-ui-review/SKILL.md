@@ -74,11 +74,14 @@ Review frontend changes in this repo with a static-site mindset. Prioritize read
 
 ### Article Detail
 
-- Verify title, excerpt, meta, top action row, compact series pager, article body, series pager, and tags render in that order.
-- Verify the top and bottom action rows stay in sync. Both leave previous/next out on purpose, because the series pager cards above and below the article body replace them.
+- Verify title, excerpt, meta, top action row, series list, article body, series pager, and tags render in that order.
+- Verify the top and bottom action rows stay in sync. Both leave previous/next out on purpose, because the series list above the article body and the series pager cards after it replace them.
 - Verify both action rows render as plain text links, not pills: on the article page a pill only ever means a topic tag. In the bottom row, `Back to top` sits on the right.
 - Verify `Back to top` lands correctly below the sticky desktop header.
-- Verify the two series pagers and translation links remain coherent. Each pager shows a card only for a neighbouring part that exists and stays hidden on standalone articles. Both pagers sit inside the article card and share its edges: the compact one at the top, with neither card emphasised, and the one after the body, which highlights the next part.
+- Verify the series list, the series pager, and translation links remain coherent. A standalone article shows neither. The series list sits at the top of the article card and lists every article in the series in reading order (the pager's order): part numbers for numbered parts and a dot for an article without one, the current article unlinked, in bold and marked `You are here` (`目前這篇`), and the next one labelled `Next →` (`下一部 →`, or `下一篇 →` when either article has no part number). A series longer than six articles (four on phones) shows five around the current one (three on phones), and a `Show all` (`顯示全部`) button at the end of the heading row toggles the rest with `aria-expanded`.
+- Verify the pager after the body has two fixed slots: the previous article always on the left and the next one always on the right. After a series' first article, a start card takes the left slot: it says `This is the first part` (`已經是第一部`) and links to the series home (`← Series home`, `← 系列首頁`). After its last article, the mirror-image end card takes the right slot (`This is the last part` / `已經是最後一部`, `Series home →`). Their labels are sentences, so they keep their case.
+- On phones (680px and below), verify the pager cards stay side by side: a compact previous card (direction and part number) or the start card beside a wider next or end card, with every label on one line. In the series list, the `You are here` badge and the `Next` label follow the title on its last line, and titles are never cut off, since titles in one series often differ only at the end.
+- Verify the kicker shows `Part N of M` (`第 N 部（共 M 部）`) on numbered parts, where M is the highest part number in that language.
 - Verify spacing for headings, lists, quotes, links, and images inside the article body.
 
 ### Shared Pages

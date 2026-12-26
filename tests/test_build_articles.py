@@ -4,6 +4,7 @@ from pathlib import Path
 from scripts.build_articles import (
     ArticleRecord,
     build_payloads,
+    build_series_links,
     build_sitemap_xml,
     derive_subcategory_metadata,
     markdown_to_html,
@@ -408,6 +409,67 @@ class SearchAndSeriesCoverTests(unittest.TestCase):
 
         self.assertEqual(index_item["preview_image"], "/assets/custom-cover.jpg")
         self.assertEqual(index_item["series_preview_image"], "/assets/custom-cover.jpg")
+
+
+class SeriesLinkTests(unittest.TestCase):
+    """Cover build_series_links: neighbours and the part total that article
+    pages show as "Part 2 of 3"."""
+
+    @staticmethod
+    def _item(article_id: str, part_number: int | None, published_at: str = "2026-01-01", lang: str = "en") -> dict:
+        return {
+            "id": article_id,
+            "title": article_id,
+            "lang": lang,
+            "series_id": "demo-series",
+            "series_order": None,
+            "part_number": part_number,
+            "published_at": published_at,
+            "page_url": f"article.html?id={article_id}&lang={lang}",
+        }
+
+    def test_part_total_is_highest_part_number_and_skips_unnumbered_articles(self) -> None:
+        items = [
+            self._item("part-1", 1),
+            self._item("part-2", 2),
+            self._item("part-3", 3),
+            self._item("extra-essay", None, published_at="2026-02-01"),
+        ]
+
+        build_series_links(items)
+
+        self.assertEqual([item["part_total"] for item in items], [3, 3, 3, 3])
+        self.assertEqual(items[2]["series_next"]["id"], "extra-essay")
+        self.assertEqual(items[3]["series_previous"]["id"], "part-3")
+        self.assertIsNone(items[3]["series_next"])
+
+    def test_series_without_part_numbers_has_no_part_total(self) -> None:
+        items = [
+            self._item("first", None, published_at="2026-01-01"),
+            self._item("second", None, published_at="2026-02-01"),
+        ]
+
+        build_series_links(items)
+
+        self.assertEqual([item["part_total"] for item in items], [None, None])
+        self.assertIsNone(items[0]["series_previous"])
+        self.assertEqual(items[0]["series_next"]["id"], "second")
+        self.assertEqual(items[1]["series_previous"]["id"], "first")
+        self.assertIsNone(items[1]["series_next"])
+
+    def test_part_total_is_counted_per_language(self) -> None:
+        # A translation that so far covers parts 1 and 2 says "of 2", not "of 3".
+        items = [
+            self._item("part-1", 1),
+            self._item("part-2", 2),
+            self._item("part-3", 3),
+            self._item("part-1", 1, lang="zh"),
+            self._item("part-2", 2, lang="zh"),
+        ]
+
+        build_series_links(items)
+
+        self.assertEqual([item["part_total"] for item in items], [3, 3, 3, 2, 2])
 
 
 class SitemapGenerationTests(unittest.TestCase):

@@ -742,8 +742,13 @@ def build_series_links(index_items: list[dict[str, Any]]) -> None:
     for group_items in groups.values():
         group_items.sort(key=series_sort_key)
         total = len(group_items)
+        # The highest part number in this language, so an article page can say
+        # "Part 2 of 3". Articles without a part number (extra essays that sit
+        # in a series) do not count, and a series with none has no part total.
+        part_numbers = [item["part_number"] for item in group_items if item.get("part_number") is not None]
+        part_total = max(part_numbers) if part_numbers else None
         for idx, item in enumerate(group_items):
-            item["part_total"] = total
+            item["part_total"] = part_total
             prev_item = group_items[idx - 1] if idx > 0 else None
             next_item = group_items[idx + 1] if idx < total - 1 else None
             item["series_previous"] = (
