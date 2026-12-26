@@ -71,6 +71,7 @@ Rules:
 - If the caption text contains double quotes, escape them as `\"` inside the image title.
 - If English and Mandarin versions use the exact same image, store it once in a `Shared/` folder under the common work/article parent and reference it relatively.
 - Keep images inside `English/` or `Mandarin/` only when the underlying binaries differ.
+- Prefer PNG or JPEG for local images: the build gives those a width and height so the page saves their space before they load.
 - Folder and asset names under `content/articles/**` must avoid `:"<>|*?` so generated site assets remain uploadable through GitHub Actions artifacts across filesystems.
 - `series_cover_image` may be an absolute `/assets/...` path or a relative asset path from the markdown file.
 - When multiple files belong to the same `series_id`, any non-empty `series_cover_image` values must resolve to the same final asset path or the build will fail.
@@ -80,6 +81,9 @@ Rules:
 - Ordinary inline video links remain normal links; only the standalone `Embedded media` form is auto-embedded.
 - Use a pipe table (header row, a `| --- |` delimiter row, then body rows) for tabular data. Cells support inline markup, `\|` is a literal pipe, alignment colons are accepted but ignored, and wide tables scroll horizontally. Pipe rows without a delimiter row stay plain paragraph text.
 - Lists are single-level: an indented bullet under a numbered item breaks the numbered list. Use a bold lead-in paragraph (for example `**1. Step**`) followed by a bullet list instead.
+- A heading needs a space after its `#`s (`## Section`); a line like `#SpeakUpForTaiwan` stays paragraph text.
+- Each heading gets a section link from its text (`#求職時程`, `#why-terraform`; a repeated heading gets `-2`, `-3`), so renaming a heading breaks links already shared to it.
+- An article with at least three entries and a read time of at least five minutes gets a table of contents built from its headings: the article's top heading level and the level below it. Deeper headings stay out of the contents, so do not skip a level (for example `##` straight to `####`) for a section that should be listed.
 - Do not repeat the article title again as the first heading inside the markdown body; the article page renders the title from frontmatter.
 - Do not place a standalone `---` immediately under frontmatter as a visual separator; it becomes redundant once the page header is rendered separately.
 - Do not add manual translation links such as `English Version` / `中文版` inside the body.

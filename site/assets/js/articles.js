@@ -55,6 +55,11 @@
       showAllInSeries: "Show all",
       showFewerInSeries: "Show fewer",
       youAreHere: "You are here",
+      tocTitle: "Contents",
+      tocSections: (count) => `${count} sections`,
+      tocClose: "Close",
+      copySectionLink: "Copy link to this section",
+      linkCopied: "Link copied",
       noCollections: "No collections match the current filters.",
       noArticles: "No articles match the current filters.",
       loadError: "Failed to load article data.",
@@ -109,6 +114,11 @@
       showAllInSeries: "顯示全部",
       showFewerInSeries: "收合",
       youAreHere: "目前這篇",
+      tocTitle: "目錄",
+      tocSections: (count) => `${count} 節`,
+      tocClose: "關閉",
+      copySectionLink: "複製段落連結",
+      linkCopied: "已複製連結",
       noCollections: "目前沒有符合篩選條件的系列／作品。",
       noArticles: "目前沒有符合篩選條件的文章。",
       loadError: "無法載入文章資料。",
@@ -1576,6 +1586,364 @@
     }
   };
 
+  // ---- Table of contents and section links ------------------------------
+  //
+  // A long article gets a table of contents in three forms, and the CSS
+  // shows the one that fits the screen: a sticky column beside the article
+  // from 1100px up; below that, a collapsed list at the top of the article
+  // and a floating button that opens the list in a bottom sheet.
+
+  // An article needs both to get a table of contents.
+  const TOC_MIN_READ_MINUTES = 5;
+  const TOC_MIN_ENTRIES = 3;
+  const PHONE_QUERY = "(max-width: 680px)";
+
+  // The sticky header's height, kept in --site-header-height for the sticky
+  // contents column and the scroll margin above headings. On phones the
+  // header scrolls away, so nothing covers a heading there.
+  let siteHeaderHeight = 0;
+  const trackSiteHeaderHeight = () => {
+    const header = document.querySelector(".site-header");
+    if (!header) {
+      return;
+    }
+    const apply = () => {
+      siteHeaderHeight = header.getBoundingClientRect().height;
+      document.documentElement.style.setProperty("--site-header-height", `${Math.round(siteHeaderHeight)}px`);
+    };
+    apply();
+    if ("ResizeObserver" in window) {
+      new ResizeObserver(apply).observe(header);
+    } else {
+      window.addEventListener("resize", apply);
+    }
+  };
+
+  const stickyHeaderOffset = () => (window.matchMedia?.(PHONE_QUERY).matches ? 0 : siteHeaderHeight);
+
+  // The contents list the article's top heading level and the level below
+  // it. Articles differ (some start at h2, others at h3), so the levels come
+  // from the article itself.
+  const collectTocEntries = (bodyNode) => {
+    const headings = Array.from(bodyNode.querySelectorAll(":scope > :is(h1, h2, h3, h4, h5, h6)[id]"))
+      .map((heading) => ({
+        heading,
+        id: heading.id,
+        level: Number(heading.tagName.slice(1)),
+        text: heading.textContent.replace(/\s+/g, " ").trim()
+      }))
+      .filter((entry) => entry.text);
+    if (!headings.length) {
+      return [];
+    }
+    const topLevel = Math.min(...headings.map((entry) => entry.level));
+    return headings
+      .filter((entry) => entry.level <= topLevel + 1)
+      .map((entry) => ({ ...entry, depth: entry.level - topLevel }));
+  };
+
+  // Second-level entries nest under the top-level entry before them. One
+  // that comes before any top-level entry stays in the outer list.
+  const buildTocList = (entries) => {
+    const list = document.createElement("ol");
+    list.className = "article-toc-list";
+    let parentItem = null;
+    let sublist = null;
+    entries.forEach((entry) => {
+      const item = document.createElement("li");
+      item.className = "article-toc-item";
+      const link = document.createElement("a");
+      link.className = "article-toc-link";
+      link.setAttribute("href", `#${entry.id}`);
+      link.dataset.tocId = entry.id;
+      link.textContent = entry.text;
+      item.append(link);
+      if (entry.depth === 0) {
+        list.append(item);
+        parentItem = item;
+        sublist = null;
+      } else if (parentItem) {
+        if (!sublist) {
+          sublist = document.createElement("ol");
+          sublist.className = "article-toc-sublist";
+          parentItem.append(sublist);
+        }
+        sublist.append(item);
+      } else {
+        item.classList.add("article-toc-item--orphan");
+        list.append(item);
+      }
+    });
+    return list;
+  };
+
+  // Scroll a contents list, not the page, until its current entry shows.
+  const revealActiveTocLink = (container) => {
+    const link = container?.querySelector(".article-toc-link.is-active");
+    if (!link || container.scrollHeight <= container.clientHeight) {
+      return;
+    }
+    const margin = 12;
+    const top = container.getBoundingClientRect().top;
+    const linkBox = link.getBoundingClientRect();
+    if (linkBox.top < top + margin) {
+      container.scrollTop -= top + margin - linkBox.top;
+    } else if (linkBox.bottom > top + container.clientHeight - margin) {
+      container.scrollTop += linkBox.bottom - (top + container.clientHeight - margin);
+    }
+  };
+
+  const trackTocPosition = ({ entries, lists, desktopNode, inlineNode, buttonNode, bodyNode }) => {
+    const links = lists.flatMap((list) => Array.from(list.querySelectorAll(".article-toc-link")));
+    let activeId = null;
+    let frame = 0;
+
+    const update = () => {
+      frame = 0;
+      const viewportHeight = window.innerHeight;
+      // A section becomes current once its heading passes this line, a
+      // little below the sticky header. Following a contents link puts the
+      // heading above the line, so the entry just chosen lights up.
+      const line = stickyHeaderOffset() + Math.max(48, viewportHeight * 0.2);
+      let currentId = "";
+      for (const entry of entries) {
+        if (entry.heading.getBoundingClientRect().top > line) {
+          break;
+        }
+        currentId = entry.id;
+      }
+      // At the very bottom the last sections can be too short to reach the
+      // line, so the last heading on screen wins.
+      if (window.scrollY + viewportHeight >= document.documentElement.scrollHeight - 2) {
+        entries.forEach((entry) => {
+          if (entry.heading.getBoundingClientRect().top < viewportHeight) {
+            currentId = entry.id;
+          }
+        });
+      }
+      if (currentId !== activeId) {
+        activeId = currentId;
+        links.forEach((link) => {
+          const isActive = link.dataset.tocId === currentId;
+          link.classList.toggle("is-active", isActive);
+          if (isActive) {
+            link.setAttribute("aria-current", "location");
+          } else {
+            link.removeAttribute("aria-current");
+          }
+        });
+        revealActiveTocLink(desktopNode);
+      }
+      // The floating button appears once the collapsed list at the top has
+      // scrolled away, and leaves when the article text ends, so it never
+      // covers the series cards or the tags.
+      const pastInlineList = inlineNode.getBoundingClientRect().bottom < 0;
+      const textOnScreen = bodyNode.getBoundingClientRect().bottom > viewportHeight * 0.4;
+      buttonNode.classList.toggle("is-visible", pastInlineList && textOnScreen);
+    };
+
+    const schedule = () => {
+      if (!frame) {
+        frame = window.requestAnimationFrame(update);
+      }
+    };
+    window.addEventListener("scroll", schedule, { passive: true });
+    window.addEventListener("resize", schedule);
+    update();
+  };
+
+  // The floating button and its bottom sheet. Returns the sheet's list, or
+  // null where the browser has no modal dialog (the list at the top of the
+  // article still works there).
+  const setupTocSheet = ({ copy, entries, buttonNode, sheetNode }) => {
+    if (typeof sheetNode.showModal !== "function") {
+      return null;
+    }
+    const panel = document.createElement("div");
+    panel.className = "article-toc-sheet-panel";
+    const header = document.createElement("div");
+    header.className = "article-toc-sheet-header";
+    const title = document.createElement("p");
+    title.className = "article-toc-sheet-title";
+    title.id = "article-toc-sheet-title";
+    title.textContent = copy.tocTitle;
+    const closeButton = document.createElement("button");
+    closeButton.type = "button";
+    closeButton.className = "article-toc-sheet-close";
+    closeButton.textContent = copy.tocClose;
+    header.append(title, closeButton);
+    const list = buildTocList(entries);
+    panel.append(header, list);
+    sheetNode.replaceChildren(panel);
+
+    buttonNode.innerHTML =
+      '<svg class="article-toc-button-icon" viewBox="0 0 16 16" aria-hidden="true" focusable="false">' +
+      '<path d="M2.5 4h11M2.5 8h11M2.5 12h7" /></svg><span class="article-toc-button-label"></span>';
+    buttonNode.querySelector(".article-toc-button-label").textContent = copy.tocTitle;
+    buttonNode.hidden = false;
+
+    buttonNode.addEventListener("click", () => {
+      sheetNode.showModal();
+      document.documentElement.classList.add("has-toc-sheet");
+      revealActiveTocLink(list);
+      list.querySelector(".article-toc-link.is-active")?.focus({ preventScroll: true });
+    });
+    const closeSheet = () => {
+      sheetNode.close();
+      // Unlock the page now: the close event comes after a link has
+      // measured where to jump, while the page still had no scrollbar.
+      document.documentElement.classList.remove("has-toc-sheet");
+    };
+    closeButton.addEventListener("click", closeSheet);
+    sheetNode.addEventListener("close", () => document.documentElement.classList.remove("has-toc-sheet"));
+    sheetNode.addEventListener("click", (event) => {
+      // A click on the backdrop lands on the dialog itself. A click on an
+      // entry closes the sheet, and the link then takes the reader there.
+      if (event.target === sheetNode || event.target.closest?.(".article-toc-link")) {
+        closeSheet();
+      }
+    });
+    return list;
+  };
+
+  const renderArticleToc = (copy, article, bodyNode) => {
+    const desktopNode = document.querySelector("#article-toc");
+    const inlineNode = document.querySelector("#article-toc-inline");
+    const buttonNode = document.querySelector("#article-toc-button");
+    const sheetNode = document.querySelector("#article-toc-sheet");
+    const layoutNode = bodyNode.closest(".article-layout");
+    if (!desktopNode || !inlineNode || !buttonNode || !sheetNode || !layoutNode) {
+      return;
+    }
+    const entries = collectTocEntries(bodyNode);
+    if (entries.length < TOC_MIN_ENTRIES || Number(article.read_time || 0) < TOC_MIN_READ_MINUTES) {
+      return;
+    }
+
+    const desktopTitle = document.createElement("p");
+    desktopTitle.className = "article-toc-title";
+    desktopTitle.textContent = copy.tocTitle;
+    const desktopList = buildTocList(entries);
+    desktopNode.setAttribute("aria-label", copy.tocTitle);
+    desktopNode.replaceChildren(desktopTitle, desktopList);
+    desktopNode.hidden = false;
+    layoutNode.classList.add("article-layout--toc");
+
+    const details = document.createElement("details");
+    details.className = "article-toc-details";
+    const summary = document.createElement("summary");
+    summary.className = "article-toc-summary";
+    const summaryLabel = document.createElement("span");
+    summaryLabel.className = "article-toc-summary-label";
+    summaryLabel.textContent = copy.tocTitle;
+    summary.append(summaryLabel);
+    const sectionCount = entries.filter((entry) => entry.depth === 0).length;
+    if (sectionCount > 1) {
+      const summaryCount = document.createElement("span");
+      summaryCount.className = "article-toc-summary-count";
+      summaryCount.textContent = copy.tocSections(sectionCount);
+      summary.append(summaryCount);
+    }
+    const inlineList = buildTocList(entries);
+    details.append(summary, inlineList);
+    inlineNode.setAttribute("aria-label", copy.tocTitle);
+    inlineNode.replaceChildren(details);
+    inlineNode.hidden = false;
+
+    const sheetList = setupTocSheet({ copy, entries, buttonNode, sheetNode });
+    trackTocPosition({
+      entries,
+      lists: [desktopList, inlineList, sheetList].filter(Boolean),
+      desktopNode,
+      inlineNode,
+      buttonNode,
+      bodyNode
+    });
+  };
+
+  const resetArticleToc = () => {
+    ["#article-toc", "#article-toc-inline", "#article-toc-button"].forEach((selector) => {
+      const node = document.querySelector(selector);
+      if (node) {
+        node.replaceChildren();
+        node.hidden = true;
+      }
+    });
+    document.querySelector(".article-layout")?.classList.remove("article-layout--toc");
+  };
+
+  // Section links: hovering a heading shows a "#" link to it. A click jumps
+  // there like any in-page link and also copies the section's address. It
+  // is a pointer convenience, so it stays out of the tab order and away from
+  // screen readers; the contents link to the same sections.
+  const copiedLinkTimers = new WeakMap();
+  const addSectionLinks = (bodyNode, copy) => {
+    bodyNode.querySelectorAll(":scope > :is(h1, h2, h3, h4, h5, h6)[id]").forEach((heading) => {
+      const anchor = document.createElement("a");
+      anchor.className = "heading-anchor";
+      anchor.setAttribute("href", `#${heading.id}`);
+      anchor.setAttribute("aria-hidden", "true");
+      anchor.tabIndex = -1;
+      anchor.title = copy.copySectionLink;
+      anchor.textContent = "#";
+      heading.append(anchor);
+    });
+    bodyNode.addEventListener("click", (event) => {
+      const anchor = event.target.closest?.(".heading-anchor");
+      if (!anchor || !navigator.clipboard?.writeText) {
+        return;
+      }
+      const url = new URL(window.location.href);
+      url.hash = anchor.getAttribute("href").slice(1);
+      navigator.clipboard.writeText(url.href).then(
+        () => {
+          anchor.dataset.copied = copy.linkCopied;
+          window.clearTimeout(copiedLinkTimers.get(anchor));
+          copiedLinkTimers.set(
+            anchor,
+            window.setTimeout(() => {
+              delete anchor.dataset.copied;
+            }, 1600)
+          );
+        },
+        () => {}
+      );
+    });
+  };
+
+  // The body arrives after the page loads, so the browser's own jump to a
+  // section link's #heading found nothing to land on. Jump once it is in.
+  const scrollToSectionInUrl = (bodyNode) => {
+    const rawHash = window.location.hash.slice(1);
+    if (!rawHash) {
+      return;
+    }
+    let targetId = rawHash;
+    try {
+      targetId = decodeURIComponent(rawHash);
+    } catch {
+      targetId = rawHash;
+    }
+    const target = document.getElementById(targetId);
+    if (!target || !bodyNode.contains(target)) {
+      return;
+    }
+    // Aim for where the heading rests once the page's entrance animations
+    // end: offsetTop leaves out the transforms they slide in with (body and
+    // the article card), which scrollIntoView would count.
+    let targetTop = 0;
+    for (let node = target; node; node = node.offsetParent) {
+      targetTop += node.offsetTop;
+    }
+    const scrollMargin = Number.parseFloat(window.getComputedStyle(target).scrollMarginTop) || 0;
+    // Jump straight there instead of the page's usual smooth scroll.
+    const root = document.documentElement;
+    const previousBehavior = root.style.scrollBehavior;
+    root.style.scrollBehavior = "auto";
+    window.scrollTo(0, Math.max(0, targetTop - scrollMargin));
+    root.style.scrollBehavior = previousBehavior;
+  };
+
   const initDetailPage = async () => {
     const titleNode = document.querySelector("#article-title");
     const excerptNode = document.querySelector("#article-excerpt");
@@ -1597,6 +1965,7 @@
     const id = params.get("id") || "";
     const copy = COPY[lang];
     setDocumentLanguage(lang);
+    trackSiteHeaderHeight();
 
     if (!id) {
       titleNode.textContent = copy.notFound;
@@ -1644,6 +2013,11 @@
       }
 
       bodyNode.innerHTML = article.body_html || `<p>${escapeHtml(copy.notFound)}</p>`;
+      // The contents come first: they read each heading's text before the
+      // section links add their "#".
+      renderArticleToc(copy, article, bodyNode);
+      addSectionLinks(bodyNode, copy);
+      scrollToSectionInUrl(bodyNode);
       window.SiteAnalytics?.trackArticleView({
         articleId: article.id || id,
         lang
@@ -1670,6 +2044,7 @@
         node.innerHTML = "";
         node.hidden = true;
       });
+      resetArticleToc();
       bodyNode.innerHTML = "";
       tagsNode.innerHTML = "";
       console.error(err);
