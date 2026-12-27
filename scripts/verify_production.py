@@ -307,6 +307,10 @@ def check_article_share_pages() -> None:
     check("article fallback", status == 200 and "<title>Portfolio | Article</title>" in html, f"HTTP {status}")
 
 
+# The list page's script: articles.js in the repo, fingerprinted once deployed.
+ARTICLES_SCRIPT_RE = re.compile(r'src="[^"]*assets/js/articles(?:\.[0-9a-f]{10})?\.js"')
+
+
 def check_series_share_pages() -> None:
     """Series URLs serve that series' link-preview tags without JavaScript.
 
@@ -341,6 +345,7 @@ def check_series_share_pages() -> None:
             og_url = _head_value(html, r'<meta property="og:url" content="([^"]*)"')
             canonical = _head_value(html, r'<link rel="canonical" href="([^"]*)"')
             og_image = _head_value(html, r'<meta property="og:image" content="([^"]*)"')
+            has_script = ARTICLES_SCRIPT_RE.search(html) is not None
             expected = f"{base}?{canonical_query}"
             check(
                 f"series share tags {path}",
@@ -350,8 +355,9 @@ def check_series_share_pages() -> None:
                 and canonical == expected
                 and og_url == expected
                 and og_image.startswith("https://")
-                and "articles.js" in html,
-                f"HTTP {status}, og:title={og_title!r}, canonical={canonical!r}, og:image={og_image!r}",
+                and has_script,
+                f"HTTP {status}, og:title={og_title!r}, canonical={canonical!r}, og:url={og_url!r}, "
+                f"og:image={og_image!r}, articles script={has_script}",
             )
 
     # A series id the edge does not rewrite still gets the shared list page.
