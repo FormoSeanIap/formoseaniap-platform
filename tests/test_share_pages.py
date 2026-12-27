@@ -1,4 +1,5 @@
-"""Tests for the pre-rendered article share pages and the edge rewrite to them."""
+"""Tests for the pre-rendered article and series share pages, the edge rewrite to
+them, and the link-preview tags of the static pages."""
 
 from __future__ import annotations
 
@@ -23,17 +24,29 @@ from scripts.articles_core.share_pages import (
     read_image_size,
     render_share_page,
     resolve_share_image,
+    select_series_share_image,
     select_share_image,
+    series_share_fields,
     share_page_request_uri,
+    write_series_share_pages,
     write_share_pages,
 )
-from scripts.build_articles import ArticleRecord, build_payloads, markdown_to_html
+from scripts.build_articles import (
+    ARTICLES_SHARE_IMAGE,
+    ENG_ARTICLES_SHARE_IMAGE,
+    ArticleRecord,
+    build_payloads,
+    markdown_to_html,
+    series_share_groups,
+)
 from scripts.site_preview import SitePreviewHandler
 
 
 ROOT = Path(__file__).resolve().parents[1]
 SITE_TEMPLATE = ROOT / "site" / "article.html"
 ENG_TEMPLATE = ROOT / "site-eng" / "article.html"
+SITE_LIST_TEMPLATE = ROOT / "site" / "articles.html"
+ENG_LIST_TEMPLATE = ROOT / "site-eng" / "articles.html"
 CANONICAL_FUNCTION = ROOT / "infra" / "cloudfront" / "redirect_to_canonical.js.tftpl"
 ENGINEER_FUNCTION = ROOT / "infra" / "cloudfront" / "engineer_path_rewrite.js"
 SITE_URL = "https://www.formoseaniap.com"
@@ -472,6 +485,318 @@ class WriteSharePagesTests(TempDirTestCase):
         )
 
 
+# --- series pages -----------------------------------------------------------------
+
+
+def series_article(article_id: str, lang: str, **overrides: object) -> dict[str, object]:
+    article: dict[str, object] = {
+        "id": article_id,
+        "lang": lang,
+        "title": f"{article_id} ({lang})",
+        "excerpt": f"Excerpt of {article_id} ({lang}).",
+        "series_id": "demo-series",
+        "series_title": "Demo Series" if lang == "en" else "示範系列",
+        "series_preview_image": None,
+        "preview_image": None,
+        "cover_image": None,
+    }
+    article.update(overrides)
+    return article
+
+
+# A two-part bilingual series in reading order: part 1 (en, zh), part 2 (en, zh).
+BILINGUAL_SERIES = [
+    series_article("part-1", "en"),
+    series_article("part-1", "zh"),
+    series_article("part-2", "en"),
+    series_article("part-2", "zh"),
+]
+
+
+class SeriesShareFieldsTests(unittest.TestCase):
+    def test_bilingual_series_variants_mirror_the_list_page(self) -> None:
+        lang, title, description, selected = series_share_fields(BILINGUAL_SERIES, "all")
+        self.assertEqual((lang, title), ("en", "Demo Series / 示範系列"))
+        self.assertEqual(description, "A series of 2 articles. Excerpt of part-1 (en).")
+        self.assertEqual(len(selected), 4)
+
+        lang, title, description, selected = series_share_fields(BILINGUAL_SERIES, "en")
+        self.assertEqual((lang, title), ("en", "Demo Series"))
+        self.assertEqual(description, "A series of 2 articles. Excerpt of part-1 (en).")
+        self.assertEqual([article["lang"] for article in selected], ["en", "en"])
+
+        lang, title, description, selected = series_share_fields(BILINGUAL_SERIES, "zh")
+        self.assertEqual((lang, title), ("zh", "示範系列"))
+        self.assertEqual(description, "系列文章，共 2 篇。Excerpt of part-1 (zh).")
+        self.assertEqual([article["lang"] for article in selected], ["zh", "zh"])
+
+    def test_missing_language_falls_back_to_the_whole_series(self) -> None:
+        zh_only = [series_article("part-1", "zh"), series_article("part-2", "zh")]
+
+        for variant in ("all", "en", "zh"):
+            with self.subTest(variant=variant):
+                lang, title, description, selected = series_share_fields(zh_only, variant)
+                self.assertEqual((lang, title), ("zh", "示範系列"))
+                self.assertEqual(description, "系列文章，共 2 篇。Excerpt of part-1 (zh).")
+                self.assertEqual(len(selected), 2)
+
+    def test_single_article_and_missing_text(self) -> None:
+        single = [series_article("only", "en", series_title=None)]
+        self.assertEqual(series_share_fields(single, "all")[1:3], ("only (en)", "Excerpt of only (en)."))
+
+        no_excerpts = [series_article("a", "en", excerpt=""), series_article("b", "en", excerpt=None)]
+        self.assertEqual(series_share_fields(no_excerpts, "en")[2], "A series of 2 articles.")
+
+        bare = [series_article("only", "en", excerpt="  ")]
+        self.assertEqual(series_share_fields(bare, "en")[2], "Demo Series")
+
+        with self.assertRaises(ValueError):
+            series_share_fields([], "all")
+
+
+class SeriesShareImageTests(TempDirTestCase):
+    def setUp(self) -> None:
+        super().setUp()
+        self.write_file("assets/og/articles.png", png_bytes(1200, 630))
+        self.write_file("assets/series.png", png_bytes(1200, 630))
+        self.write_file("assets/part-2.jpg", jpeg_bytes(800, 600))
+        self.write_file("assets/tiny.png", png_bytes(100, 100))
+
+    def pick(self, articles: list[dict[str, object]]) -> ShareImage:
+        return select_series_share_image(
+            articles, site_dir=self.tmp, site_url=SITE_URL, default_image="assets/og/articles.png"
+        )
+
+    def test_series_image_first_then_articles_then_default(self) -> None:
+        self.assertEqual(
+            self.pick([series_article("a", "en", series_preview_image="assets/series.png", preview_image="assets/part-2.jpg")]).url,
+            f"{SITE_URL}/assets/series.png",
+        )
+        self.assertEqual(
+            self.pick(
+                [
+                    series_article("a", "en", series_preview_image="assets/tiny.png", preview_image="assets/tiny.png"),
+                    series_article("b", "en", series_preview_image="assets/tiny.png", cover_image="assets/part-2.jpg"),
+                ]
+            ),
+            ShareImage(f"{SITE_URL}/assets/part-2.jpg", 800, 600),
+        )
+        self.assertEqual(
+            self.pick([series_article("a", "en", preview_image="assets/missing.png")]),
+            ShareImage(f"{SITE_URL}/assets/og/articles.png", 1200, 630),
+        )
+
+
+class WriteSeriesSharePagesTests(TempDirTestCase):
+    def setUp(self) -> None:
+        super().setUp()
+        self.site_dir = self.tmp / "site"
+        self.write_file("site/assets/og/articles.png", png_bytes(1200, 630))
+        self.write_file("site/assets/series.png", png_bytes(1200, 630))
+        self.template = self.write_file("site/articles.html", SITE_LIST_TEMPLATE.read_text(encoding="utf-8"))
+        self.out_dir = self.site_dir / "series"
+
+    def write(self, series: dict[str, list[dict[str, object]]], *, url_prefix: str = "/", **kwargs: object) -> int:
+        options: dict[str, object] = {
+            "template_path": self.template,
+            "out_dir": self.out_dir,
+            "site_dir": self.site_dir,
+            "site_url": SITE_URL + "/",
+            "url_prefix": url_prefix,
+            "default_image": "assets/og/articles.png",
+        }
+        options.update(kwargs)
+        return write_series_share_pages(series, **options)
+
+    def head(self, rel: str) -> HeadTags:
+        return parse_head((self.out_dir / rel).read_text(encoding="utf-8"))
+
+    def test_writes_three_variants_per_series_and_drops_stale_pages(self) -> None:
+        stale = self.write_file("site/series/all/removed-series.html", "old")
+        series = [dict(article, series_preview_image="assets/series.png") for article in BILINGUAL_SERIES]
+
+        self.assertEqual(self.write({"demo-series": series}), 3)
+
+        self.assertFalse(stale.exists())
+        self.assertEqual(
+            sorted(p.relative_to(self.out_dir).as_posix() for p in self.out_dir.rglob("*.html")),
+            ["all/demo-series.html", "en/demo-series.html", "zh/demo-series.html"],
+        )
+        all_head = self.head("all/demo-series.html")
+        self.assertEqual(all_head.canonical(), [f"{SITE_URL}/articles.html?series=demo-series"])
+        self.assertEqual(all_head.values("property", "og:url"), all_head.canonical())
+        self.assertEqual(all_head.values("property", "og:title"), ["Demo Series / 示範系列"])
+        self.assertEqual(all_head.titles, ["Portfolio | Demo Series / 示範系列"])
+        self.assertEqual(all_head.values("property", "og:type"), ["website"])
+        self.assertEqual(all_head.values("property", "og:image"), [f"{SITE_URL}/assets/series.png"])
+        self.assertEqual(all_head.html_lang, "en")
+
+        zh_head = self.head("zh/demo-series.html")
+        self.assertEqual(zh_head.canonical(), [f"{SITE_URL}/articles.html?lang=zh&series=demo-series"])
+        self.assertEqual(zh_head.values("property", "og:title"), ["示範系列"])
+        self.assertEqual(zh_head.values("name", "description"), ["系列文章，共 2 篇。Excerpt of part-1 (zh)."])
+        self.assertEqual(zh_head.values("property", "og:locale"), ["zh_TW"])
+        self.assertEqual(zh_head.html_lang, "zh-Hant")
+
+    def test_real_list_templates_get_one_set_of_series_tags(self) -> None:
+        for template_path, prefix, url_prefix in (
+            (SITE_LIST_TEMPLATE, "Portfolio", "/"),
+            (ENG_LIST_TEMPLATE, "Engineering", "/engineer/"),
+        ):
+            with self.subTest(template=template_path.parent.name):
+                template = template_path.read_text(encoding="utf-8")
+                self.template.write_text(template, encoding="utf-8")
+                self.write({"demo-series": BILINGUAL_SERIES}, url_prefix=url_prefix)
+                page = (self.out_dir / "en" / "demo-series.html").read_text(encoding="utf-8")
+                head = parse_head(page)
+
+                self.assertEqual(head.titles, [f"{prefix} | Demo Series"])
+                self.assertEqual(head.canonical(), [f"{SITE_URL}{url_prefix}articles.html?lang=en&series=demo-series"])
+                for attr, name in (
+                    ("name", "description"),
+                    ("property", "og:type"),
+                    ("property", "og:site_name"),
+                    ("property", "og:title"),
+                    ("property", "og:description"),
+                    ("property", "og:url"),
+                    ("property", "og:image"),
+                    ("name", "twitter:card"),
+                    ("name", "twitter:title"),
+                    ("name", "twitter:image"),
+                ):
+                    self.assertEqual(len(head.values(attr, name)), 1, name)
+                # The list page's own card alt text describes its card, not this image.
+                self.assertEqual(head.values("property", "og:image:alt"), [])
+                self.assertEqual(head.values("name", "twitter:image:alt"), [])
+                self.assertEqual(head.values("property", "og:image"), [f"{SITE_URL}/assets/og/articles.png"])
+                self.assertEqual(page[page.index("</head>") :], template[template.index("</head>") :])
+
+    def test_series_the_edge_cannot_route_to_fails_the_build(self) -> None:
+        for series_id in ("Bad_Id", "a" * (ARTICLE_ID_MAX_LENGTH + 1), ""):
+            with self.subTest(series_id=series_id), self.assertRaises(ValueError):
+                self.write({series_id: BILINGUAL_SERIES})
+
+    def test_missing_default_image_fails_the_build(self) -> None:
+        with self.assertRaises(ValueError):
+            self.write({"demo-series": BILINGUAL_SERIES}, default_image="assets/og/missing.png")
+        with self.assertRaises(ValueError):
+            write_share_pages(
+                [sample_article()],
+                template_path=SITE_TEMPLATE,
+                out_dir=self.site_dir / "article",
+                site_dir=self.site_dir,
+                site_url=SITE_URL,
+                url_prefix="/",
+                default_image="assets/og/missing.png",
+            )
+
+    def test_pages_from_build_payloads(self) -> None:
+        def record(article_id: str, part: int, published_at: str) -> ArticleRecord:
+            body = "Body text."
+            return ArticleRecord(
+                meta={
+                    "id": article_id,
+                    "lang": "en",
+                    "title": f"Part {part}",
+                    "slug": article_id,
+                    "excerpt": f"Excerpt of part {part}.",
+                    "category": "technical",
+                    "subcategory_id": "others",
+                    "subcategory_label": "Others",
+                    "tags": [],
+                    "published_at": published_at,
+                    "updated_at": None,
+                    "read_time": 1,
+                    "external_url": None,
+                    "cover_image": None,
+                    "series_cover_image": "/assets/series.png",
+                    "draft": False,
+                    "series_id": "payload-series",
+                    "series_title": "Payload Series",
+                    "series_order": None,
+                    "part_number": part,
+                },
+                body_markdown=body,
+                body_html=markdown_to_html(body),
+                source_rel=Path(f"technical/payload/Part{part}/en.md"),
+            )
+
+        # Part 2 is newer, so the index lists it first; the series starts at part 1.
+        payloads = build_payloads([record("payload-part-2", 2, "2026-02-01"), record("payload-part-1", 1, "2026-01-01")], {})
+        groups = series_share_groups(payloads["index"]["articles"])
+
+        self.assertEqual(list(groups), ["payload-series"])
+        self.assertEqual([item["id"] for item in groups["payload-series"]], ["payload-part-1", "payload-part-2"])
+        self.assertEqual(self.write(groups, url_prefix="/engineer/"), 3)
+        head = self.head("all/payload-series.html")
+        self.assertEqual(head.values("property", "og:title"), ["Payload Series"])
+        self.assertEqual(head.values("name", "description"), ["A series of 2 articles. Excerpt of part 1."])
+        self.assertEqual(head.canonical(), [f"{SITE_URL}/engineer/articles.html?series=payload-series"])
+        self.assertEqual(head.values("property", "og:image"), [f"{SITE_URL}/assets/series.png"])
+
+
+# --- static page link-preview tags ------------------------------------------------
+
+# Each page with its own link-preview card in site/assets/og/.
+PAGE_SHARE_CARDS = {
+    "site/index.html": "default.png",
+    "site/about.html": "about.png",
+    "site/projects.html": "projects.png",
+    "site/podcasts.html": "podcasts.png",
+    "site/artworks.html": "artworks.png",
+    "site/articles.html": "articles.png",
+    "site-eng/index.html": "engineering.png",
+    "site-eng/projects.html": "engineering-projects.png",
+    "site-eng/articles.html": "engineering-articles.png",
+}
+
+
+class StaticPageShareTagsTests(unittest.TestCase):
+    def test_each_page_names_its_own_card_with_matching_text(self) -> None:
+        for rel, card in PAGE_SHARE_CARDS.items():
+            with self.subTest(page=rel):
+                head = parse_head((ROOT / rel).read_text(encoding="utf-8"))
+                image_url = f"{SITE_URL}/assets/og/{card}"
+
+                self.assertEqual(read_image_size(ROOT / "site" / "assets" / "og" / card), (1200, 630))
+                self.assertEqual(head.values("property", "og:image"), [image_url])
+                self.assertEqual(head.values("name", "twitter:image"), [image_url])
+                self.assertEqual(head.values("property", "og:image:width"), ["1200"])
+                self.assertEqual(head.values("property", "og:image:height"), ["630"])
+                self.assertEqual(head.values("name", "twitter:card"), ["summary_large_image"])
+
+                alt = head.values("property", "og:image:alt")
+                self.assertEqual(len(alt), 1)
+                self.assertTrue(alt[0])
+                self.assertEqual(head.values("name", "twitter:image:alt"), alt)
+
+                title = head.values("property", "og:title")
+                self.assertEqual(len(title), 1)
+                self.assertIn("Sêng-Gān Ia̍p", title[0])
+                self.assertEqual(head.values("name", "twitter:title"), title)
+
+                description = head.values("name", "description")
+                self.assertEqual(len(description), 1)
+                self.assertTrue(description[0])
+                self.assertEqual(head.values("property", "og:description"), description)
+                self.assertEqual(head.values("name", "twitter:description"), description)
+
+    def test_every_og_image_on_a_page_exists(self) -> None:
+        pages = sorted((ROOT / "site").glob("*.html")) + sorted((ROOT / "site-eng").glob("*.html"))
+        for page in pages:
+            head = parse_head(page.read_text(encoding="utf-8"))
+            for url in head.values("property", "og:image") + head.values("name", "twitter:image"):
+                with self.subTest(page=page.relative_to(ROOT).as_posix(), url=url):
+                    self.assertTrue(str(url).startswith(f"{SITE_URL}/assets/og/"))
+                    rel = str(url)[len(SITE_URL) + 1 :]
+                    self.assertIsNotNone(read_image_size(ROOT / "site" / rel))
+
+    def test_build_fallback_cards_exist(self) -> None:
+        for path in (ARTICLES_SHARE_IMAGE, ENG_ARTICLES_SHARE_IMAGE):
+            with self.subTest(path=path):
+                self.assertEqual(read_image_size(ROOT / "site" / path), (1200, 630))
+
+
 # --- request routing: Python mirror and CloudFront Functions ---------------------
 
 # (path, query, expected URI or None for "leave the request alone")
@@ -503,6 +828,30 @@ ROUTING_CASES: list[tuple[str, str, str | None]] = [
     ("/article.html", "id=abc&lang=en&lang=zh", None),
     ("/engineer/article.html", "id=abc&lang=fr", None),
     ("/articles.html", "id=abc&lang=en", None),
+    ("/article.html", "series=abc", None),
+    # Series lists: no lang is the "all" copy; other parameters do not matter.
+    ("/articles.html", "series=abc-1", "/series/all/abc-1.html"),
+    ("/articles.html", "series=abc&lang=zh", "/series/zh/abc.html"),
+    ("/articles.html", "lang=en&series=abc", "/series/en/abc.html"),
+    ("/articles.html", "lang=zh&category=other&subcategory=others&series=abc", "/series/zh/abc.html"),
+    ("/articles.html", "series=abc&tag=t&q=x&search=title", "/series/all/abc.html"),
+    ("/articles.html", "series=" + "a" * ARTICLE_ID_MAX_LENGTH, "/series/all/" + "a" * ARTICLE_ID_MAX_LENGTH + ".html"),
+    ("/engineer/articles.html", "series=abc", "/engineer/series/all/abc.html"),
+    ("/engineer/articles.html", "lang=en&series=abc", "/engineer/series/en/abc.html"),
+    ("/articles.html", "", None),
+    ("/articles.html", "lang=zh", None),
+    ("/articles.html", "series=", None),
+    ("/articles.html", "series", None),
+    ("/articles.html", "series=abc&lang=fr", None),
+    ("/articles.html", "series=abc&lang=", None),
+    ("/articles.html", "series=abc&lang=all", None),
+    ("/articles.html", "series=abc&lang=en&lang=zh", None),
+    ("/articles.html", "series=a&series=b", None),
+    ("/articles.html", "series=Bad_Id", None),
+    ("/articles.html", "series=..%2Fx", None),
+    ("/articles.html", "series=" + "a" * (ARTICLE_ID_MAX_LENGTH + 1), None),
+    ("/engineer/articles.html", "series=abc&lang=fr", None),
+    ("/zh/articles.html", "series=abc", None),
     ("/zh/article.html", "id=abc&lang=en", None),
 ]
 
@@ -654,9 +1003,20 @@ class SitePreviewRoutingTests(TempDirTestCase):
         self.copy = self.write_file("site/article/en/abc.html", "copy")
         self.write_file("site-eng/article.html", "eng template")
         self.eng_copy = self.write_file("site-eng/article/zh/abc.html", "eng copy")
-        for template, copy in ((self.template, self.copy), (self.eng / "article.html", self.eng_copy)):
+        self.list_template = self.write_file("site/articles.html", "list template")
+        self.series_copy = self.write_file("site/series/all/abc.html", "series copy")
+        self.series_zh_copy = self.write_file("site/series/zh/abc.html", "series zh copy")
+        self.write_file("site-eng/articles.html", "eng list template")
+        self.eng_series_copy = self.write_file("site-eng/series/en/abc.html", "eng series copy")
+        for template, copies in (
+            (self.template, (self.copy,)),
+            (self.eng / "article.html", (self.eng_copy,)),
+            (self.list_template, (self.series_copy, self.series_zh_copy)),
+            (self.eng / "articles.html", (self.eng_series_copy,)),
+        ):
             os.utime(template, (1_000_000, 1_000_000))
-            os.utime(copy, (2_000_000, 2_000_000))
+            for copy in copies:
+                os.utime(copy, (2_000_000, 2_000_000))
 
         self.handler = SitePreviewHandler.__new__(SitePreviewHandler)
         self.handler.directory = str(self.site)
@@ -678,8 +1038,21 @@ class SitePreviewRoutingTests(TempDirTestCase):
     def test_other_requests_are_unchanged(self) -> None:
         self.assertEqual(self.served("/article.html?id=Bad_Id&lang=en"), self.template)
         self.assertEqual(self.served("/article.html"), self.template)
-        self.assertEqual(self.served("/articles.html?id=abc"), self.site / "articles.html")
+        self.assertEqual(self.served("/articles.html?id=abc"), self.list_template)
+        self.assertEqual(self.served("/articles.html?series=Bad_Id"), self.list_template)
         self.assertEqual(self.served("/engineer/projects.html"), self.eng / "projects.html")
+
+    def test_series_urls_serve_the_pre_rendered_copy(self) -> None:
+        self.assertEqual(self.served("/articles.html?series=abc"), self.series_copy)
+        self.assertEqual(self.served("/articles.html?lang=zh&category=other&series=abc"), self.series_zh_copy)
+        self.assertEqual(self.served("/engineer/articles.html?series=abc&lang=en"), self.eng_series_copy)
+        self.handler.log_message.assert_not_called()
+
+    def test_stale_series_copy_falls_back_to_the_list_template(self) -> None:
+        os.utime(self.list_template, (3_000_000, 3_000_000))
+
+        self.assertEqual(self.served("/articles.html?series=abc"), self.list_template)
+        self.handler.log_message.assert_called_once()
 
     def test_stale_copy_falls_back_to_the_template(self) -> None:
         os.utime(self.template, (3_000_000, 3_000_000))

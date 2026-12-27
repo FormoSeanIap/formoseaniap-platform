@@ -155,6 +155,9 @@ def check_custom_404() -> None:
         # pre-rendered page that does not exist.
         "/article.html?id=definitely-not-real&lang=en",
         "/engineer/article.html?id=definitely-not-real&lang=en",
+        # Likewise for a well-formed but unknown series id.
+        "/articles.html?series=definitely-not-real",
+        "/engineer/articles.html?series=definitely-not-real&lang=en",
     ):
         status, hdrs, body = fetch(path)
         html = body.decode("utf-8", errors="replace")
@@ -212,22 +215,50 @@ def check_seo() -> None:
     check("eng sitemap articles", status == 200 and eng_count > 10, f"{eng_count} article URLs")
 
 
-def check_og_image() -> None:
-    """OG image tags present and image serves correctly."""
-    _, _, html = _get_page("/")
-    check("og:image on /", 'property="og:image"' in html and "/assets/og/default.png" in html)
-    check("twitter:image on /", 'name="twitter:image"' in html and "/assets/og/default.png" in html)
-    check("summary_large_image", 'content="summary_large_image"' in html)
-
-    status, hdrs, body = fetch("/assets/og/default.png")
-    ct = hdrs.get("content-type", "")
-    check("OG image serves", status == 200 and "image/png" in ct and len(body) > 10000,
-          f"HTTP {status}, CT={ct}, {len(body)}B")
-
-
 def _head_value(html: str, pattern: str) -> str:
     match = re.search(pattern, html)
     return unescape(match.group(1)) if match else ""
+
+
+# Each page's own link-preview card (rendered from design/share-images/).
+PAGE_SHARE_CARDS = {
+    "/": "default.png",
+    "/about.html": "about.png",
+    "/projects.html": "projects.png",
+    "/podcasts.html": "podcasts.png",
+    "/artworks.html": "artworks.png",
+    "/articles.html": "articles.png",
+    "/engineer/": "engineering.png",
+    "/engineer/projects.html": "engineering-projects.png",
+    "/engineer/articles.html": "engineering-articles.png",
+}
+
+
+def _png_size(body: bytes) -> Optional[tuple[int, int]]:
+    if body[:8] != b"\x89PNG\r\n\x1a\n" or body[12:16] != b"IHDR" or len(body) < 24:
+        return None
+    return int.from_bytes(body[16:20], "big"), int.from_bytes(body[20:24], "big")
+
+
+def check_og_image() -> None:
+    """Every page names its own preview card, and every card is a 1200x630 PNG."""
+    _, _, html = _get_page("/")
+    check("summary_large_image", 'content="summary_large_image"' in html)
+
+    for path, card in PAGE_SHARE_CARDS.items():
+        status, _, html = _get_page(path)
+        expected = f"https://{SITE_HOST}/assets/og/{card}"
+        og_image = _head_value(html, r'<meta property="og:image" content="([^"]*)"')
+        twitter_image = _head_value(html, r'<meta name="twitter:image" content="([^"]*)"')
+        check(f"share card {path}", status == 200 and og_image == expected and twitter_image == expected,
+              f"HTTP {status}, og:image={og_image!r}, twitter:image={twitter_image!r}")
+
+    for card in sorted(set(PAGE_SHARE_CARDS.values())):
+        status, hdrs, body = fetch(f"/assets/og/{card}")
+        ct = hdrs.get("content-type", "")
+        size = _png_size(body)
+        check(f"card image {card}", status == 200 and "image/png" in ct and size == (1200, 630),
+              f"HTTP {status}, CT={ct}, size={size}")
 
 
 def check_article_share_pages() -> None:
@@ -274,6 +305,58 @@ def check_article_share_pages() -> None:
     # An id the edge does not rewrite still gets the shared article page.
     status, _, html = _get_page("/article.html?id=Not_An_Id&lang=en")
     check("article fallback", status == 200 and "<title>Portfolio | Article</title>" in html, f"HTTP {status}")
+
+
+def check_series_share_pages() -> None:
+    """Series URLs serve that series' link-preview tags without JavaScript.
+
+    The CloudFront Functions rewrite ``articles.html?series=<id>`` (with or
+    without ``lang``, other parameters ignored) to the build's pre-rendered
+    copy, so the HTML a crawler gets must already name the series. Checks the
+    series of the first article of each tree's index.
+    """
+    for prefix in ("", "/engineer"):
+        status, _, body = fetch(f"{prefix}/data/articles.index.json")
+        try:
+            articles = json.loads(body).get("articles", []) if status == 200 else []
+        except ValueError:
+            articles = []
+        article = next((item for item in articles if item.get("series_id")), None)
+        check(f"series in index {prefix or '/'}", article is not None, f"HTTP {status}, {len(articles)} articles")
+        if article is None:
+            continue
+
+        series_id, lang = article["series_id"], article["lang"]
+        _, _, list_html = _get_page(f"{prefix}/articles.html")
+        list_title = _head_value(list_html, r'<meta property="og:title" content="([^"]*)"')
+        base = f"https://{SITE_HOST}{prefix}/articles.html"
+        for query, canonical_query in (
+            (f"series={series_id}", f"series={series_id}"),
+            (f"lang={lang}&series={series_id}", f"lang={lang}&series={series_id}"),
+            (f"lang={lang}&category={article.get('category', '')}&series={series_id}", f"lang={lang}&series={series_id}"),
+        ):
+            path = f"{prefix}/articles.html?{query}"
+            status, _, html = _get_page(path)
+            og_title = _head_value(html, r'<meta property="og:title" content="([^"]*)"')
+            og_url = _head_value(html, r'<meta property="og:url" content="([^"]*)"')
+            canonical = _head_value(html, r'<link rel="canonical" href="([^"]*)"')
+            og_image = _head_value(html, r'<meta property="og:image" content="([^"]*)"')
+            expected = f"{base}?{canonical_query}"
+            check(
+                f"series share tags {path}",
+                status == 200
+                and bool(og_title)
+                and og_title != list_title
+                and canonical == expected
+                and og_url == expected
+                and og_image.startswith("https://")
+                and "articles.js" in html,
+                f"HTTP {status}, og:title={og_title!r}, canonical={canonical!r}, og:image={og_image!r}",
+            )
+
+    # A series id the edge does not rewrite still gets the shared list page.
+    status, _, html = _get_page("/articles.html?series=Not_A_Series")
+    check("series fallback", status == 200 and "<title>Portfolio | Articles</title>" in html, f"HTTP {status}")
 
 
 def check_a11y_basics() -> None:
@@ -359,6 +442,7 @@ def main() -> int:
     check_seo()
     check_og_image()
     check_article_share_pages()
+    check_series_share_pages()
     check_a11y_basics()
     check_analytics()
     check_fingerprinted_assets()
