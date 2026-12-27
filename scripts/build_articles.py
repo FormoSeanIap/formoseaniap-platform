@@ -73,7 +73,12 @@ from scripts.articles_core.paths import (
     slugify,
     validate_filesystem_safe_rel_path,
 )
-from scripts.articles_core.share_pages import SHARE_PAGE_DIRNAME, write_share_pages
+from scripts.articles_core.share_pages import (
+    SERIES_PAGE_DIRNAME,
+    SHARE_PAGE_DIRNAME,
+    write_series_share_pages,
+    write_share_pages,
+)
 
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -90,9 +95,16 @@ SEARCH_INDEX_PATH = DATA_DIR / "articles.search.json"
 RSS_EN_PATH = SITE_DIR / "rss.xml"
 RSS_ZH_PATH = SITE_DIR / "zh" / "rss.xml"
 SITEMAP_PATH = SITE_DIR / "sitemap.xml"
-# article.html is also the template for the per-article share pages.
+# article.html is also the template for the per-article share pages, and
+# articles.html for the per-series ones.
 ARTICLE_TEMPLATE_PATH = SITE_DIR / "article.html"
+ARTICLES_TEMPLATE_PATH = SITE_DIR / "articles.html"
 SHARE_PAGES_DIR = SITE_DIR / SHARE_PAGE_DIRNAME
+SERIES_SHARE_PAGES_DIR = SITE_DIR / SERIES_PAGE_DIRNAME
+# Link-preview cards, inside SITE_DIR, for article and series links with no
+# usable image of their own (both trees take their images from SITE_DIR).
+ARTICLES_SHARE_IMAGE = "assets/og/articles.png"
+ENG_ARTICLES_SHARE_IMAGE = "assets/og/engineering-articles.png"
 
 # Engineering site output paths (technical articles only)
 ENG_SITE_DIR = ROOT / "site-eng"
@@ -104,7 +116,9 @@ ENG_SEARCH_INDEX_PATH = ENG_DATA_DIR / "articles.search.json"
 ENG_RSS_PATH = ENG_SITE_DIR / "rss.xml"
 ENG_SITEMAP_PATH = ENG_SITE_DIR / "sitemap.xml"
 ENG_ARTICLE_TEMPLATE_PATH = ENG_SITE_DIR / "article.html"
+ENG_ARTICLES_TEMPLATE_PATH = ENG_SITE_DIR / "articles.html"
 ENG_SHARE_PAGES_DIR = ENG_SITE_DIR / SHARE_PAGE_DIRNAME
+ENG_SERIES_SHARE_PAGES_DIR = ENG_SITE_DIR / SERIES_PAGE_DIRNAME
 
 SUPPORTED_LANGS = {"en", "zh"}
 SUPPORTED_CATEGORIES = {"technical", "review", "other"}
@@ -826,14 +840,28 @@ def build_series_links(index_items: list[dict[str, Any]]) -> None:
             )
 
 
-def build_series_preview_images(index_items: list[dict[str, Any]]) -> None:
+def series_groups(index_items: list[dict[str, Any]]) -> dict[str, list[dict[str, Any]]]:
+    """Group articles like the list page does, each group in reading order.
+
+    The key is the article's ``series_id``, or its own id when it has none,
+    and each group is sorted by series order and then language.
+    """
     groups: dict[str, list[dict[str, Any]]] = {}
     for item in index_items:
         key = str(item.get("series_id") or item["id"])
         groups.setdefault(key, []).append(item)
-
     for group_items in groups.values():
         group_items.sort(key=collection_preview_sort_key)
+    return groups
+
+
+def series_share_groups(index_items: list[dict[str, Any]]) -> dict[str, list[dict[str, Any]]]:
+    """Return the groups that ``articles.html?series=<id>`` can show."""
+    return {key: items for key, items in series_groups(index_items).items() if items[0].get("series_id")}
+
+
+def build_series_preview_images(index_items: list[dict[str, Any]]) -> None:
+    for group_items in series_groups(index_items).values():
         explicit = next((item.get("series_cover_image") for item in group_items if item.get("series_cover_image")), None)
         inferred = next((item.get("preview_image") for item in group_items if item.get("preview_image")), None)
         resolved = explicit or inferred
@@ -1127,6 +1155,16 @@ def write_outputs(payloads: dict[str, Any], site_config: dict[str, str]) -> None
         site_dir=SITE_DIR,
         site_url=site_config["site_url"],
         url_prefix="/",
+        default_image=ARTICLES_SHARE_IMAGE,
+    )
+    write_series_share_pages(
+        series_share_groups(payloads["index"]["articles"]),
+        template_path=ARTICLES_TEMPLATE_PATH,
+        out_dir=SERIES_SHARE_PAGES_DIR,
+        site_dir=SITE_DIR,
+        site_url=site_config["site_url"],
+        url_prefix="/",
+        default_image=ARTICLES_SHARE_IMAGE,
     )
     write_rss(payloads["index"], site_config)
     write_sitemap(payloads["index"], site_config)
@@ -1205,6 +1243,16 @@ def write_engineering_outputs(payloads: dict[str, Any], site_config: dict[str, s
         site_dir=SITE_DIR,
         site_url=site_config["site_url"],
         url_prefix="/engineer/",
+        default_image=ENG_ARTICLES_SHARE_IMAGE,
+    )
+    write_series_share_pages(
+        series_share_groups(payloads["index"]["articles"]),
+        template_path=ENG_ARTICLES_TEMPLATE_PATH,
+        out_dir=ENG_SERIES_SHARE_PAGES_DIR,
+        site_dir=SITE_DIR,
+        site_url=site_config["site_url"],
+        url_prefix="/engineer/",
+        default_image=ENG_ARTICLES_SHARE_IMAGE,
     )
     write_engineering_rss(payloads["index"], site_config)
     write_engineering_sitemap(payloads["index"], site_config)
@@ -1234,7 +1282,7 @@ def main() -> None:
     print(f"Wrote index: {INDEX_PATH.relative_to(ROOT)}")
     print(f"Wrote search index: {SEARCH_INDEX_PATH.relative_to(ROOT)}")
     print(f"Wrote details dir: {ARTICLES_DATA_DIR.relative_to(ROOT)}")
-    print(f"Wrote share pages: {SHARE_PAGES_DIR.relative_to(ROOT)}")
+    print(f"Wrote share pages: {SHARE_PAGES_DIR.relative_to(ROOT)} and {SERIES_SHARE_PAGES_DIR.relative_to(ROOT)}")
     print(f"Copied assets: {ASSETS_ARTICLES_DIR.relative_to(ROOT)}")
     print(f"Wrote RSS: {RSS_EN_PATH.relative_to(ROOT)} and {RSS_ZH_PATH.relative_to(ROOT)}")
     print(f"Wrote sitemap: {SITEMAP_PATH.relative_to(ROOT)}")
@@ -1269,7 +1317,10 @@ def main() -> None:
     print(f"Wrote eng index: {ENG_INDEX_PATH.relative_to(ROOT)}")
     print(f"Wrote eng search index: {ENG_SEARCH_INDEX_PATH.relative_to(ROOT)}")
     print(f"Wrote eng details dir: {ENG_ARTICLES_DATA_DIR.relative_to(ROOT)}")
-    print(f"Wrote eng share pages: {ENG_SHARE_PAGES_DIR.relative_to(ROOT)}")
+    print(
+        f"Wrote eng share pages: {ENG_SHARE_PAGES_DIR.relative_to(ROOT)} "
+        f"and {ENG_SERIES_SHARE_PAGES_DIR.relative_to(ROOT)}"
+    )
     print(f"Copied eng assets: {ENG_ASSETS_ARTICLES_DIR.relative_to(ROOT)}")
     print(f"Wrote eng RSS: {ENG_RSS_PATH.relative_to(ROOT)}")
     print(f"Wrote eng sitemap: {ENG_SITEMAP_PATH.relative_to(ROOT)}")
