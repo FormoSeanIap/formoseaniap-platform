@@ -1,23 +1,35 @@
-"""Pre-rendered article pages that carry each article's link-preview tags.
+"""Pre-rendered pages that carry each article's and series' link-preview tags.
 
 Link-preview crawlers (Facebook, LINE, Slack, X and similar) read the
 ``<head>`` of the HTML they fetch and never run JavaScript. ``article.html``
 is one shared page that ``articles.js`` fills in from ``?id=<id>&lang=<lang>``,
-so on its own every article link previews as the same generic page.
+and ``articles.html?series=<id>`` is the shared list page filtered to one
+series, so on their own every article and every series link previews as the
+same generic page.
 
-The build therefore writes one copy of each tree's ``article.html`` per
-article and language, at ``article/<lang>/<id>.html``, with that article's
-title, description, image and canonical URL in its ``<head>``. Everything
-from ``</head>`` on is copied unchanged, so the copy still renders through
-``articles.js`` exactly like the shared page.
+The build therefore writes copies of each tree's pages with the right tags in
+their ``<head>``:
 
-The public URL stays ``article.html?id=<id>&lang=<lang>``. In production the
-viewer-request CloudFront Functions in ``infra/cloudfront/`` serve the
-matching copy for that URL, and ``scripts/site_preview.py`` does the same
-locally through :func:`share_page_request_uri`. The viewer's URL never
-changes, so the page's relative links and its script keep working. The id
-pattern, the length cap and the ``en``/``zh`` rule below must stay in step
-with those functions; ``tests/test_share_pages.py`` checks that they do.
+- one copy of ``article.html`` per article and language, at
+  ``article/<lang>/<id>.html``, with that article's title, description,
+  image and canonical URL;
+- three copies of ``articles.html`` per series, at
+  ``series/<variant>/<series_id>.html``: ``all`` for a URL without ``lang``
+  (the list shows both languages) and ``en``/``zh`` for ``lang=en`` and
+  ``lang=zh``, each with the series title, description and image the list
+  shows for that language.
+
+Everything from ``</head>`` on is copied unchanged, so a copy still renders
+through ``articles.js`` exactly like the shared page.
+
+The public URLs stay ``article.html?id=<id>&lang=<lang>`` and
+``articles.html?series=<id>``. In production the viewer-request CloudFront
+Functions in ``infra/cloudfront/`` serve the matching copy for those URLs,
+and ``scripts/site_preview.py`` does the same locally through
+:func:`share_page_request_uri`. The viewer's URL never changes, so the
+page's relative links and its script keep working. The id pattern, the
+length cap and the ``en``/``zh`` rule below must stay in step with those
+functions; ``tests/test_share_pages.py`` checks that they do.
 """
 
 from __future__ import annotations
@@ -28,7 +40,7 @@ import struct
 from dataclasses import dataclass
 from html import escape, unescape
 from pathlib import Path
-from typing import Any, Iterable, Mapping
+from typing import Any, Iterable, Mapping, Sequence
 from urllib.parse import parse_qsl, quote, unquote
 
 
@@ -47,6 +59,17 @@ SHARE_PAGE_LANGS = ("en", "zh")
 ARTICLE_PAGE_PATHS = {
     "/article.html": "",
     "/engineer/article.html": "/engineer",
+}
+
+# Directory, under each site tree, that holds the pre-rendered series pages.
+# Series ids come from the same ``slugify`` as article ids, so they follow
+# the same pattern and length cap.
+SERIES_PAGE_DIRNAME = "series"
+# "all" is a list URL without ``lang``, which shows both languages.
+SERIES_PAGE_VARIANTS = ("all", *SHARE_PAGE_LANGS)
+SERIES_PAGE_PATHS = {
+    "/articles.html": "",
+    "/engineer/articles.html": "/engineer",
 }
 
 # Article fields tried, in order, for the preview image.
@@ -98,27 +121,54 @@ def is_share_page_key(article_id: str, lang: str) -> bool:
     )
 
 
+def is_series_page_key(series_id: str, variant: str) -> bool:
+    """Return whether the edge functions serve a pre-rendered page for this pair."""
+    return (
+        variant in SERIES_PAGE_VARIANTS
+        and len(series_id) <= ARTICLE_ID_MAX_LENGTH
+        and ARTICLE_ID_RE.fullmatch(series_id) is not None
+    )
+
+
 def share_page_request_uri(path: str, query: str) -> str | None:
-    """Return the pre-rendered page URI for an article request, or ``None``.
+    """Return the pre-rendered page URI for an article or series request, or ``None``.
 
     Mirrors the CloudFront rewrite for the local preview: ``path`` is the
     request path without its query string and ``query`` the raw query.
-    ``lang`` defaults to ``en`` like ``articles.js``; a repeated parameter or
-    any other value leaves the request on the shared ``article.html``.
+
+    On ``article.html``, ``lang`` defaults to ``en`` like ``articles.js``. On
+    ``articles.html``, a ``series`` without ``lang`` gets the ``all`` copy,
+    and ``lang=en`` or ``lang=zh`` its own; other parameters (``category``,
+    ``tag``, ...) do not matter. A repeated parameter or any other value
+    leaves the request on the shared page.
     """
-    prefix = ARTICLE_PAGE_PATHS.get(path)
-    if prefix is None:
+    article_prefix = ARTICLE_PAGE_PATHS.get(path)
+    series_prefix = SERIES_PAGE_PATHS.get(path)
+    if article_prefix is None and series_prefix is None:
         return None
 
     values: dict[str, list[str]] = {}
     for key, value in parse_qsl(query, keep_blank_values=True):
         values.setdefault(key, []).append(value)
 
-    ids = values.get("id", [])
-    langs = values.get("lang", ["en"])
-    if len(ids) != 1 or len(langs) != 1 or not is_share_page_key(ids[0], langs[0]):
+    if article_prefix is not None:
+        ids = values.get("id", [])
+        langs = values.get("lang", ["en"])
+        if len(ids) != 1 or len(langs) != 1 or not is_share_page_key(ids[0], langs[0]):
+            return None
+        return f"{article_prefix}/{SHARE_PAGE_DIRNAME}/{langs[0]}/{ids[0]}.html"
+
+    series = values.get("series", [])
+    langs = values.get("lang")
+    if langs is None:
+        variant = "all"
+    elif len(langs) == 1 and langs[0] in SHARE_PAGE_LANGS:
+        variant = langs[0]
+    else:
         return None
-    return f"{prefix}/{SHARE_PAGE_DIRNAME}/{langs[0]}/{ids[0]}.html"
+    if len(series) != 1 or not is_series_page_key(series[0], variant):
+        return None
+    return f"{series_prefix}/{SERIES_PAGE_DIRNAME}/{variant}/{series[0]}.html"
 
 
 def read_image_size(path: Path) -> tuple[int, int] | None:
@@ -230,22 +280,31 @@ def resolve_share_image(ref: Any, *, site_dir: Path, site_url: str) -> ShareImag
     return ShareImage(url=f"{site_url}/{quote(rel)}", width=size[0], height=size[1])
 
 
-def default_share_image(*, site_dir: Path, site_url: str) -> ShareImage:
-    size = read_image_size(site_dir / DEFAULT_SHARE_IMAGE)
-    return ShareImage(
-        url=f"{site_url}/{DEFAULT_SHARE_IMAGE}",
-        width=size[0] if size else None,
-        height=size[1] if size else None,
-    )
+def default_share_image(*, site_dir: Path, site_url: str, path: str = DEFAULT_SHARE_IMAGE) -> ShareImage:
+    """Return the card used when nothing better exists: ``path`` in ``site_dir``.
+
+    Raises ``ValueError`` when the file is missing or unreadable, so a build
+    never points crawlers at an image that is not there.
+    """
+    size = read_image_size(site_dir / path)
+    if size is None:
+        raise ValueError(f"Default share image {path!r} is missing or not a PNG, JPEG, GIF or WebP file.")
+    return ShareImage(url=f"{site_url}/{quote(path)}", width=size[0], height=size[1])
 
 
-def select_share_image(article: Mapping[str, Any], *, site_dir: Path, site_url: str) -> ShareImage:
-    """Pick the article's preview image, falling back to the site's default card."""
+def select_share_image(
+    article: Mapping[str, Any],
+    *,
+    site_dir: Path,
+    site_url: str,
+    default_image: str = DEFAULT_SHARE_IMAGE,
+) -> ShareImage:
+    """Pick the article's preview image, falling back to ``default_image``."""
     for field in SHARE_IMAGE_FIELDS:
         image = resolve_share_image(article.get(field), site_dir=site_dir, site_url=site_url)
         if image is not None:
             return image
-    return default_share_image(site_dir=site_dir, site_url=site_url)
+    return default_share_image(site_dir=site_dir, site_url=site_url, path=default_image)
 
 
 # The head tags the generated block replaces. Each pattern also eats the
@@ -273,30 +332,38 @@ def _one_line(value: Any) -> str:
     return " ".join(str(value or "").split())
 
 
-def render_share_page(
-    template_html: str,
-    article: Mapping[str, Any],
-    *,
-    canonical_url: str,
-    image: ShareImage,
-) -> str:
-    """Return ``template_html`` with ``article``'s share tags in its ``<head>``.
+@dataclass(frozen=True)
+class _HeadFields:
+    """What one pre-rendered page says about itself in its ``<head>``."""
+
+    lang: str
+    title: str
+    description: str
+    canonical_url: str
+    image: ShareImage
+    og_type: str
+    published_at: str = ""
+    updated_at: str = ""
+
+
+def _render_head(template_html: str, fields: _HeadFields) -> str:
+    """Return ``template_html`` with ``fields`` as its share tags.
 
     The template's own ``<title>``, description, canonical link and
     ``og:*``/``article:*``/``twitter:*`` tags are removed and one generated
     block goes in right after its viewport meta tag. The ``<title>`` keeps
     the template's prefix (``Portfolio | Article`` gives
-    ``Portfolio | <title>``) so it matches what ``articles.js`` sets.
-    Everything from ``</head>`` on is left exactly as it was.
+    ``Portfolio | <title>``). Everything from ``</head>`` on is left exactly
+    as it was.
     """
     head_end = template_html.find("</head>")
     if head_end < 0:
-        raise ValueError("Article page template has no </head>.")
+        raise ValueError("Page template has no </head>.")
     head, rest = template_html[:head_end], template_html[head_end:]
 
     titles = _TITLE_RE.findall(head)
     if len(titles) != 1 or " | " not in unescape(titles[0]):
-        raise ValueError('Article page template needs exactly one "<prefix> | ..." <title>.')
+        raise ValueError('Page template needs exactly one "<prefix> | ..." <title>.')
     title_prefix = unescape(titles[0]).split(" | ", 1)[0].strip()
 
     site_name = ""
@@ -305,34 +372,32 @@ def render_share_page(
         content = _CONTENT_ATTR_RE.search(site_name_tag.group(0))
         site_name = unescape(content.group(1)) if content else ""
 
-    lang = str(article["lang"])
-    title = _one_line(article.get("title"))
-    description = _one_line(article.get("excerpt")) or title
-    published_at = _one_line(article.get("published_at"))
-    updated_at = _one_line(article.get("updated_at"))
+    title = fields.title
+    description = fields.description or title
+    image = fields.image
 
     head = _REPLACED_HEAD_TAG_RE.sub("", head)
-    head, replaced = _HTML_LANG_RE.subn(rf"\g<1>{HTML_LANGS[lang]}\g<2>", head, count=1)
+    head, replaced = _HTML_LANG_RE.subn(rf"\g<1>{HTML_LANGS[fields.lang]}\g<2>", head, count=1)
     if replaced != 1:
-        raise ValueError('Article page template has no <html lang="...">.')
+        raise ValueError('Page template has no <html lang="...">.')
 
     viewport = _VIEWPORT_LINE_RE.search(head)
     if viewport is None:
-        raise ValueError("Article page template has no viewport <meta> line to anchor the share tags.")
+        raise ValueError("Page template has no viewport <meta> line to anchor the share tags.")
 
     lines = [
         f'<meta name="description" content="{escape(description)}" />',
         f"<title>{escape(f'{title_prefix} | {title}')}</title>",
-        f'<link rel="canonical" href="{escape(canonical_url)}" />',
-        '<meta property="og:type" content="article" />',
+        f'<link rel="canonical" href="{escape(fields.canonical_url)}" />',
+        f'<meta property="og:type" content="{escape(fields.og_type)}" />',
     ]
     if site_name:
         lines.append(f'<meta property="og:site_name" content="{escape(site_name)}" />')
     lines += [
         f'<meta property="og:title" content="{escape(title)}" />',
         f'<meta property="og:description" content="{escape(description)}" />',
-        f'<meta property="og:url" content="{escape(canonical_url)}" />',
-        f'<meta property="og:locale" content="{escape(OG_LOCALES[lang])}" />',
+        f'<meta property="og:url" content="{escape(fields.canonical_url)}" />',
+        f'<meta property="og:locale" content="{escape(OG_LOCALES[fields.lang])}" />',
         f'<meta property="og:image" content="{escape(image.url)}" />',
     ]
     if image.width and image.height:
@@ -340,10 +405,10 @@ def render_share_page(
             f'<meta property="og:image:width" content="{int(image.width)}" />',
             f'<meta property="og:image:height" content="{int(image.height)}" />',
         ]
-    if published_at:
-        lines.append(f'<meta property="article:published_time" content="{escape(published_at)}" />')
-    if updated_at:
-        lines.append(f'<meta property="article:modified_time" content="{escape(updated_at)}" />')
+    if fields.published_at:
+        lines.append(f'<meta property="article:published_time" content="{escape(fields.published_at)}" />')
+    if fields.updated_at:
+        lines.append(f'<meta property="article:modified_time" content="{escape(fields.updated_at)}" />')
     lines += [
         f'<meta name="twitter:card" content="{escape(image.twitter_card)}" />',
         f'<meta name="twitter:title" content="{escape(title)}" />',
@@ -356,6 +421,35 @@ def render_share_page(
     return head[: viewport.end()] + block + head[viewport.end() :] + rest
 
 
+def render_share_page(
+    template_html: str,
+    article: Mapping[str, Any],
+    *,
+    canonical_url: str,
+    image: ShareImage,
+) -> str:
+    """Return ``template_html`` with ``article``'s share tags in its ``<head>``.
+
+    The ``<title>`` keeps the template's prefix so it matches what
+    ``articles.js`` sets; the description is the article's excerpt, or its
+    title when it has none.
+    """
+    title = _one_line(article.get("title"))
+    return _render_head(
+        template_html,
+        _HeadFields(
+            lang=str(article["lang"]),
+            title=title,
+            description=_one_line(article.get("excerpt")) or title,
+            canonical_url=canonical_url,
+            image=image,
+            og_type="article",
+            published_at=_one_line(article.get("published_at")),
+            updated_at=_one_line(article.get("updated_at")),
+        ),
+    )
+
+
 def write_share_pages(
     articles: Iterable[Mapping[str, Any]],
     *,
@@ -364,6 +458,7 @@ def write_share_pages(
     site_dir: Path,
     site_url: str,
     url_prefix: str,
+    default_image: str = DEFAULT_SHARE_IMAGE,
 ) -> int:
     """Write ``out_dir/<lang>/<id>.html`` for every article and return the count.
 
@@ -371,10 +466,13 @@ def write_share_pages(
     linger. ``site_dir`` is the main site tree, used to find image files;
     ``url_prefix`` is the tree's path on the site (``/`` for the main site,
     ``/engineer/`` for the engineering section) and builds each page's
-    canonical URL from the article's ``page_url``.
+    canonical URL from the article's ``page_url``. ``default_image`` is the
+    card, inside ``site_dir``, for an article without a usable image.
     """
     template_html = template_path.read_text(encoding="utf-8")
     site_url = site_url.rstrip("/")
+    # Fail early, not only once some article needs it.
+    default_share_image(site_dir=site_dir, site_url=site_url, path=default_image)
 
     if out_dir.exists():
         shutil.rmtree(out_dir)
@@ -393,10 +491,169 @@ def write_share_pages(
             template_html,
             article,
             canonical_url=f"{site_url}{url_prefix}{article['page_url']}",
-            image=select_share_image(article, site_dir=site_dir, site_url=site_url),
+            image=select_share_image(article, site_dir=site_dir, site_url=site_url, default_image=default_image),
         )
         target = out_dir / lang / f"{article_id}.html"
         target.parent.mkdir(parents=True, exist_ok=True)
         target.write_text(page, encoding="utf-8")
         count += 1
+    return count
+
+
+# --- series pages ---------------------------------------------------------------
+
+# The sentence put before the first article's excerpt in a series
+# description, in that excerpt's language. A one-article series gets none.
+SERIES_COUNT_LINES = {
+    "en": "A series of {count} articles.",
+    "zh": "系列文章，共 {count} 篇。",
+}
+
+
+def series_page_url(series_id: str, variant: str) -> str:
+    """Return the list page URL, relative to its tree, that a series copy is for.
+
+    It is the URL ``articles.js`` itself builds for the series with that
+    language filter, so it serves as the copy's canonical URL.
+    """
+    if variant == "all":
+        return f"articles.html?series={series_id}"
+    return f"articles.html?lang={variant}&series={series_id}"
+
+
+def _series_title(articles: Sequence[Mapping[str, Any]], ui_lang: str, merge: bool) -> str:
+    """Mirror ``buildCollectionTitle`` in ``articles.js``.
+
+    Each language's title is the ``series_title`` (else the title) of its
+    first article; with ``merge`` the languages are joined with " / ", the
+    page language first.
+    """
+    titles: dict[str, str] = {}
+    for article in articles:
+        lang = str(article["lang"])
+        if lang not in titles:
+            titles[lang] = _one_line(article.get("series_title") or article.get("title"))
+    first = [ui_lang, *(lang for lang in SHARE_PAGE_LANGS if lang != ui_lang)]
+    ordered = [*first, *(lang for lang in titles if lang not in first)]
+    unique = list(dict.fromkeys(titles[lang] for lang in ordered if titles.get(lang)))
+    if not unique:
+        return ""
+    return " / ".join(unique) if merge else unique[0]
+
+
+def series_share_fields(
+    articles: Sequence[Mapping[str, Any]],
+    variant: str,
+) -> tuple[str, str, str, list[Mapping[str, Any]]]:
+    """Return ``(lang, title, description, articles)`` for one series copy.
+
+    ``articles`` is the whole series in reading order, as
+    ``collection_preview_sort_key`` in the build sorts it. This mirrors what
+    the list page shows for the series with that language filter: ``all``
+    shows both languages with their titles joined, and a language the series
+    lacks falls back to all of its articles, as ``articles.js`` does. The
+    description is the first article's excerpt, after a sentence that says
+    how many articles the series has, both in that article's language,
+    which is also the page language returned. The returned articles are the
+    ones the copy describes, in reading order, for picking its image.
+    """
+    if variant == "all":
+        ui_lang, merge, selected = "en", True, list(articles)
+    else:
+        ui_lang, merge = variant, False
+        selected = [article for article in articles if article["lang"] == variant]
+        if not selected:
+            merge, selected = True, list(articles)
+    if not selected:
+        raise ValueError("A series needs at least one article.")
+
+    primary = (
+        next((article for article in selected if article["lang"] == ui_lang), None)
+        or next((article for article in selected if article["lang"] == "en"), None)
+        or selected[0]
+    )
+    lang = str(primary["lang"])
+    title = _series_title(selected, ui_lang, merge)
+    excerpt = _one_line(primary.get("excerpt"))
+    count = len({str(article["id"]) for article in selected})
+    count_line = SERIES_COUNT_LINES[lang].format(count=count) if count > 1 else ""
+    joiner = "" if lang == "zh" else " "
+    description = joiner.join(part for part in (count_line, excerpt) if part) or title
+    return lang, title, description, selected
+
+
+def select_series_share_image(
+    articles: Sequence[Mapping[str, Any]],
+    *,
+    site_dir: Path,
+    site_url: str,
+    default_image: str = DEFAULT_SHARE_IMAGE,
+) -> ShareImage:
+    """Pick a series copy's preview image.
+
+    The series image the list shows (``series_preview_image``) comes first,
+    then each article's own image in reading order, then ``default_image``.
+    """
+    refs = [article.get("series_preview_image") for article in articles]
+    for article in articles:
+        refs += [article.get("preview_image"), article.get("cover_image")]
+    for ref in refs:
+        image = resolve_share_image(ref, site_dir=site_dir, site_url=site_url)
+        if image is not None:
+            return image
+    return default_share_image(site_dir=site_dir, site_url=site_url, path=default_image)
+
+
+def write_series_share_pages(
+    series: Mapping[str, Sequence[Mapping[str, Any]]],
+    *,
+    template_path: Path,
+    out_dir: Path,
+    site_dir: Path,
+    site_url: str,
+    url_prefix: str,
+    default_image: str = DEFAULT_SHARE_IMAGE,
+) -> int:
+    """Write ``out_dir/<variant>/<series_id>.html`` for every series and return the count.
+
+    ``series`` maps each series id to its articles in reading order.
+    ``template_path`` is the tree's ``articles.html``; ``out_dir`` is rebuilt
+    from scratch. Every series gets all three variants, so a valid series
+    link never meets a 404 whatever its ``lang``. ``site_dir``,
+    ``url_prefix`` and ``default_image`` work as in :func:`write_share_pages`.
+    """
+    template_html = template_path.read_text(encoding="utf-8")
+    site_url = site_url.rstrip("/")
+    default_share_image(site_dir=site_dir, site_url=site_url, path=default_image)
+
+    if out_dir.exists():
+        shutil.rmtree(out_dir)
+
+    count = 0
+    for series_id, articles in series.items():
+        if not is_series_page_key(series_id, "all"):
+            raise ValueError(
+                f"Series {series_id!r} cannot get a share page: ids must match "
+                f"{ARTICLE_ID_PATTERN!r} and be at most {ARTICLE_ID_MAX_LENGTH} characters."
+            )
+        for variant in SERIES_PAGE_VARIANTS:
+            lang, title, description, selected = series_share_fields(articles, variant)
+            image = select_series_share_image(
+                selected, site_dir=site_dir, site_url=site_url, default_image=default_image
+            )
+            page = _render_head(
+                template_html,
+                _HeadFields(
+                    lang=lang,
+                    title=title,
+                    description=description,
+                    canonical_url=f"{site_url}{url_prefix}{series_page_url(series_id, variant)}",
+                    image=image,
+                    og_type="website",
+                ),
+            )
+            target = out_dir / variant / f"{series_id}.html"
+            target.parent.mkdir(parents=True, exist_ok=True)
+            target.write_text(page, encoding="utf-8")
+            count += 1
     return count

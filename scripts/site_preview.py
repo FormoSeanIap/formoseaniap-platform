@@ -42,9 +42,11 @@ class SitePreviewHandler(SimpleHTTPRequestHandler):
         """Map a request path to a file, the way CloudFront does in production.
 
         ``article.html?id=<id>&lang=<lang>`` is served from the article's
-        pre-rendered copy under ``article/``, which carries its link-preview
-        tags. A copy older than its ``article.html`` is skipped with a warning,
-        so template edits show up before the next ``build_articles.py`` run.
+        pre-rendered copy under ``article/``, and ``articles.html?series=<id>``
+        from the series' copy under ``series/``; both carry link-preview tags.
+        A copy older than its template (``article.html`` or ``articles.html``)
+        is skipped with a warning, so template edits show up before the next
+        ``build_articles.py`` run.
         """
         clean, _, query = path.split("#", 1)[0].partition("?")
         share_uri = share_page_request_uri(clean, query)

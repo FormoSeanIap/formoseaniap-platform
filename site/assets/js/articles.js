@@ -1449,6 +1449,9 @@
             ];
 
             if (seriesSection && seriesCollection) {
+              // Same form as the series' pre-rendered copy (see share_pages.py),
+              // kept in step when the language filter changes the title.
+              document.title = `${titlePrefix()} | ${seriesCollection.title}`;
               renderSeriesContextCover(seriesCoverNode, seriesCollection, uiLang);
               seriesSection.hidden = false;
               seriesKickerNode.textContent = copy.seriesKicker;

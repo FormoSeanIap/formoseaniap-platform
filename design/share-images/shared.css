@@ -1,0 +1,86 @@
+/*
+ * Shared look for the link-preview cards rendered by
+ * scripts/render_share_images.py: the site's dark palette, its ochre accent
+ * and the gate mark from favicon.svg. The canvas is 600x315 CSS pixels,
+ * which the script renders at 2x to the 1200x630 that Facebook, LINE,
+ * Slack and X use for a large preview. Previews often show the card only
+ * about 500px wide, so keep text large and the right side for the mark.
+ */
+:root {
+  --bg: #17120d;
+  --text: #f7f7f2;
+  --muted: #bfb8ad;
+  --accent: #c78c3c;
+}
+
+* {
+  box-sizing: border-box;
+  margin: 0;
+  padding: 0;
+}
+
+html,
+body {
+  width: 600px;
+  height: 315px;
+  overflow: hidden;
+  background: var(--bg);
+}
+
+body {
+  /* Baskerville and Times New Roman both draw the a̍ in the name. */
+  font-family: Baskerville, "Times New Roman", serif;
+  color: var(--text);
+  -webkit-font-smoothing: antialiased;
+}
+
+.card {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  width: 600px;
+  height: 315px;
+  padding: 36px 36px 32px 31px;
+  border-left: 5px solid var(--accent);
+}
+
+.kicker {
+  font-size: 16px;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  color: var(--accent);
+}
+
+.title {
+  margin-top: 12px;
+  max-width: 400px;
+  font-size: 56px;
+  font-weight: 700;
+  line-height: 1.05;
+}
+
+.subtitle {
+  margin-top: 14px;
+  max-width: 370px;
+  font-size: 22px;
+  line-height: 1.3;
+  color: var(--muted);
+}
+
+.footer {
+  display: flex;
+  justify-content: space-between;
+  margin-top: auto;
+  font-size: 16px;
+  color: var(--muted);
+}
+
+.mark {
+  position: absolute;
+  top: 70px;
+  right: 44px;
+  width: 116px;
+  height: 116px;
+  color: var(--accent);
+  opacity: 0.45;
+}
