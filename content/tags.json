@@ -198,5 +198,17 @@
   "ai": {
     "en": "AI",
     "zh": "AI"
+  },
+  "law": {
+    "en": "Law",
+    "zh": "法律"
+  },
+  "bar-exam": {
+    "en": "Bar Exam",
+    "zh": "律師考試"
+  },
+  "study-methods": {
+    "en": "Study Methods",
+    "zh": "念書方法"
   }
 }
