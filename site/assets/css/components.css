@@ -1610,6 +1610,48 @@ html.has-toc-sheet {
   color: var(--text-soft);
 }
 
+/* Blocks inside a list item (its paragraphs, tables, nested lists) sit
+   closer together than top-level blocks, and an item that holds such
+   blocks is set apart from its neighbours. */
+.article-content li>* {
+  margin: 0;
+}
+
+.article-content li>*+* {
+  margin-top: var(--space-2);
+}
+
+.article-content li>ul,
+.article-content li>ol {
+  margin-top: var(--space-1);
+}
+
+.article-content li:has(> p)+li,
+.article-content li+li:has(> p) {
+  margin-top: var(--space-3);
+}
+
+/* Nested levels change marker, as in Notion: 1 → a → i, disc → circle → square. */
+.article-content ol ol {
+  list-style-type: lower-alpha;
+}
+
+.article-content ol ol ol {
+  list-style-type: lower-roman;
+}
+
+.article-content ol ol ol ol {
+  list-style-type: decimal;
+}
+
+.article-content ul ul {
+  list-style-type: circle;
+}
+
+.article-content ul ul ul {
+  list-style-type: square;
+}
+
 .article-content a {
   color: var(--accent);
   text-decoration: underline;
