@@ -63,6 +63,7 @@ from scripts.articles_core.markdown import (
     markdown_to_html,
     normalize_video_embed_url,
     render_inline,
+    unescape_block_marker,
     unescape_image_title,
 )
 from scripts.articles_core.paths import (
@@ -284,7 +285,8 @@ def normalize_search_text(text: str) -> str:
 
 
 def markdown_to_plain_text(markdown: str) -> str:
-    text = markdown
+    text = "\n".join(unescape_block_marker(line) for line in markdown.splitlines())
+    text = re.sub(r"<br\s*/?>", " ", text, flags=re.IGNORECASE)
     text = re.sub(r"```.*?```", " ", text, flags=re.DOTALL)
     text = re.sub(r"`[^`]*`", " ", text)
     text = re.sub(r"!\[[^\]]*\]\([^)]+\)", " ", text)

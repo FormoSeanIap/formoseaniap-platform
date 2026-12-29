@@ -14,6 +14,7 @@ from scripts.build_articles import (
     build_sitemap_xml,
     derive_subcategory_metadata,
     markdown_to_html,
+    markdown_to_plain_text,
     propagate_series_cover_images,
     resolve_frontmatter_asset_ref,
     resolve_local_ref,
@@ -150,6 +151,127 @@ class MarkdownToHtmlTableTests(unittest.TestCase):
         html = markdown_to_html("```\n| a | b |\n| --- | --- |\n```")
 
         self.assertEqual(html, "<pre><code>| a | b |\n| --- | --- |</code></pre>")
+
+    def test_header_row_of_empty_cells_leaves_the_header_out(self) -> None:
+        html = markdown_to_html("|  |  |\n| --- | --- |\n| 基本 | 考試通知書 |")
+
+        self.assertEqual(
+            html,
+            '<div class="table-scroll" tabindex="0"><table>'
+            "<tbody><tr><td>基本</td><td>考試通知書</td></tr></tbody></table></div>",
+        )
+
+    def test_br_inside_a_cell_breaks_the_line(self) -> None:
+        html = markdown_to_html(
+            "| Item | Notes |\n| --- | --- |\n| 工具 | 2B 鉛筆<br>橡皮擦*2<br/>**計時器** |"
+        )
+
+        self.assertIn("<td>2B 鉛筆<br />橡皮擦*2<br /><strong>計時器</strong></td>", html)
+
+
+class MarkdownToHtmlListTests(unittest.TestCase):
+    def test_simple_list_is_unchanged(self) -> None:
+        html = markdown_to_html("- one\n- two")
+
+        self.assertEqual(html, "<ul><li>one</li><li>two</li></ul>")
+
+    def test_indented_items_nest_under_the_item_above(self) -> None:
+        html = markdown_to_html("- one\n    - one a\n    - one b\n- two")
+
+        self.assertEqual(
+            html,
+            "<ul><li>one<ul><li>one a</li><li>one b</li></ul></li><li>two</li></ul>",
+        )
+
+    def test_nested_ordered_lists_number_each_level(self) -> None:
+        html = markdown_to_html("1. first\n    1. inner\n        1. deepest\n2. second")
+
+        self.assertEqual(
+            html,
+            "<ol><li>first<ol><li>inner<ol><li>deepest</li></ol></li></ol></li><li>second</li></ol>",
+        )
+
+    def test_ordered_list_keeps_its_starting_number(self) -> None:
+        html = markdown_to_html("Intro.\n\n3. third\n4. fourth")
+
+        self.assertEqual(html, '<p>Intro.</p>\n<ol start="3"><li>third</li><li>fourth</li></ol>')
+
+    def test_indented_blocks_after_a_blank_line_belong_to_the_item(self) -> None:
+        markdown = (
+            "1. Heading item\n"
+            "    \n"
+            "    A paragraph under it.\n"
+            "    \n"
+            "    | a | b |\n"
+            "    | --- | --- |\n"
+            "    | 1 | 2 |\n"
+            "2. Next item\n"
+            "\n"
+            "After the list."
+        )
+
+        html = markdown_to_html(markdown)
+
+        self.assertEqual(
+            html,
+            "<ol><li><p>Heading item</p><p>A paragraph under it.</p>"
+            '<div class="table-scroll" tabindex="0"><table>'
+            "<thead><tr><th>a</th><th>b</th></tr></thead>"
+            "<tbody><tr><td>1</td><td>2</td></tr></tbody></table></div></li>"
+            "<li>Next item</li></ol>\n"
+            "<p>After the list.</p>",
+        )
+
+    def test_blank_line_before_an_unindented_item_starts_a_new_list(self) -> None:
+        html = markdown_to_html("1. one\n\n    detail\n\n2. two")
+
+        self.assertEqual(
+            html,
+            '<ol><li><p>one</p><p>detail</p></li></ol>\n<ol start="2"><li>two</li></ol>',
+        )
+
+    def test_indented_line_right_under_an_item_continues_its_text(self) -> None:
+        html = markdown_to_html("- first line\n  second line\n- next")
+
+        self.assertEqual(html, "<ul><li>first line second line</li><li>next</li></ul>")
+
+    def test_unindented_line_after_a_list_stays_after_it(self) -> None:
+        html = markdown_to_html("- item\nNot part of the list.")
+
+        self.assertEqual(html, "<ul><li>item</li></ul>\n<p>Not part of the list.</p>")
+
+    def test_switching_markers_starts_a_new_list(self) -> None:
+        html = markdown_to_html("- bullet\n1. number")
+
+        self.assertEqual(html, "<ul><li>bullet</li></ul>\n<ol><li>number</li></ol>")
+
+
+class MarkdownEscapedBlockMarkerTests(unittest.TestCase):
+    def test_escaped_markers_stay_paragraph_text(self) -> None:
+        html = markdown_to_html(
+            "1\\. 甲之行為\n\n\\- not a bullet\n\n\\> not a quote\n\n\\# not a heading\n\n\\| not a table |"
+        )
+
+        self.assertEqual(
+            html,
+            "<p>1. 甲之行為</p>\n"
+            "<p>- not a bullet</p>\n"
+            "<p>&gt; not a quote</p>\n"
+            "<p># not a heading</p>\n"
+            "<p>| not a table |</p>",
+        )
+
+    def test_backslash_inside_a_line_is_left_alone(self) -> None:
+        html = markdown_to_html("Version 1\\. stays")
+
+        self.assertEqual(html, "<p>Version 1\\. stays</p>")
+
+    def test_plain_text_drops_escapes_and_cell_breaks(self) -> None:
+        text = markdown_to_plain_text("1\\. 甲之行為\n\n| 基本 | 考試通知書<br>身分證 |")
+
+        self.assertNotIn("\\", text)
+        self.assertNotIn("<br>", text)
+        self.assertIn("甲之行為", text)
 
 
 class MarkdownHeadingIdTests(unittest.TestCase):
