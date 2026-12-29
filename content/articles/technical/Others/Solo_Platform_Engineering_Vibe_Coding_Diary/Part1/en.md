@@ -12,7 +12,7 @@ tags:
   - aws
   - static-site
   - cloudfront
-published_at:
+published_at: 2026-04-26
 updated_at:
 read_time:
 external_url:
