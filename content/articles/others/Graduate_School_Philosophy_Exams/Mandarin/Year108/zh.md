@@ -17,7 +17,7 @@ cover_image:
 draft: false
 series_id: graduate-school-philosophy-exams
 series_title: "外系考哲學所：台大為主的考試導向心得與參考解答"
-series_order: 108
+series_order: 1
 ---
 
 ### 台大108
