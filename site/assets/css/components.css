@@ -796,6 +796,12 @@
   margin-block: 0.1rem 0.3rem;
 }
 
+/* Deeper lists sit tight, so the space after a section stays the same
+   however many levels close there. */
+.article-toc-sublist .article-toc-sublist {
+  margin-block: 0.1rem 0;
+}
+
 .article-toc-link {
   display: block;
   padding: 0.3rem var(--space-1) 0.3rem var(--space-2);
@@ -810,9 +816,18 @@
     background-color var(--motion-fast) var(--ease-standard);
 }
 
-.article-toc-sublist .article-toc-link,
-.article-toc-item--orphan .article-toc-link {
+/* Each level below the top indents one more step (data-depth is set by
+   buildTocList in articles.js). */
+.article-toc-link[data-depth="1"] {
   padding-left: calc(var(--space-2) + var(--space-3));
+}
+
+.article-toc-link[data-depth="2"] {
+  padding-left: calc(var(--space-2) + var(--space-3) * 2);
+}
+
+.article-toc-link[data-depth="3"] {
+  padding-left: calc(var(--space-2) + var(--space-3) * 3);
 }
 
 .article-toc-link:hover,
