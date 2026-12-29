@@ -32,7 +32,7 @@ series_order: 3
 - 第二篇：[從0花1500個小時考上律師（下）：心得回顧](../Part2/zh.md)
 - 系列文章：[從0花1500個小時考上律師](articles.html?lang=zh&category=other&subcategory=others&series=zero-to-lawyer-in-1500-hours)
 
-本作答在當亦有於 Dcard 中尋求建議，可參考 [#請益 115 今年二試 含作文完整作答內容 健檢 寫作方式建議 海海 - 法律人 forum | Dcard](https://www.dcard.tw/f/lawyer/p/262408161)
+本作答在當時亦有於 Dcard 中尋求建議，可參考 [#請益 115 今年二試 含作文完整作答內容 健檢 寫作方式建議 海海 - 法律人 forum | Dcard](https://www.dcard.tw/f/lawyer/p/262408161)
 
 ![系列文章架構：兩篇主文＋參考解答，你在這裡：第三篇以下的練習解答](../Shared/series-map-answers@2x.png)
 
