@@ -11,12 +11,20 @@ and nothing else. What the renderer supports:
   section and the article page can build a table of contents. A ``#``
   line without the space, such as ``#hashtag``, stays paragraph text.
 * Fenced code blocks with optional language tag.
-* Unordered and ordered lists (single-level).
+* Unordered and ordered lists. Indenting an item by two or more spaces
+  under the previous item nests it. An ordered list keeps the number its
+  first item starts from. Lines indented under an item after a blank line
+  (paragraphs, tables, further lists) belong to that item.
 * Blockquotes.
 * Pipe tables: a header row, a ``| --- |`` delimiter row, then body rows.
-  Cells render inline markup; column alignment colons are accepted but
-  ignored. Rows that are not followed by a valid delimiter row stay
-  ordinary paragraph text.
+  Cells render inline markup and ``<br>`` line breaks; column alignment
+  colons are accepted but ignored. A header row whose cells are all empty
+  makes a table without a header. Rows that are not followed by a valid
+  delimiter row stay ordinary paragraph text.
+* A backslash before a block marker at the start of a line keeps the line
+  as paragraph text: ``1\\.``, ``\\-``, ``\\*``, ``\\+``, ``\\>``, ``\\#``
+  and ``\\|`` show the marker without starting a list, quote, heading or
+  table.
 * Inline emphasis via ``**bold**``, ``__bold__``, ``*italic*``, and
   ``_italic_`` with a conservative italic rule so ``snake_case`` survives.
 * Inline code, links, and images (including an "image only on its own
@@ -239,6 +247,52 @@ def render_inline(text: str) -> str:
 
 TABLE_ROW_RE = re.compile(r"^\s*\|.*\|\s*$")
 TABLE_DELIMITER_CELL_RE = re.compile(r"^:?-+:?$")
+TABLE_CELL_BREAK_RE = re.compile(r"<br\s*/?>", re.IGNORECASE)
+LIST_ITEM_LINE_RE = re.compile(r"^(?P<indent>\s*)(?:(?P<bullet>[-*])|(?P<number>\d+)\.)\s+(?P<text>.+)$")
+# A nested item or a line that belongs to an item is indented at least
+# this many columns more than the item's marker.
+LIST_CHILD_INDENT = 2
+ESCAPED_BLOCK_MARKER_RE = re.compile(
+    r"^(?P<indent>\s*)(?:(?P<number>\d+)\\\.(?=\s)|\\(?P<bullet>[-*+])(?=\s)|\\(?P<mark>[>#|]))"
+)
+
+
+def unescape_block_marker(line: str) -> str:
+    """Drop the backslash from an escaped block marker at the start of ``line``.
+
+    ``1\\. text`` becomes ``1. text`` and ``\\- text`` becomes ``- text``,
+    so a paragraph can start with a number or a dash without turning into
+    a list. Lines without such an escape come back unchanged.
+    """
+    match = ESCAPED_BLOCK_MARKER_RE.match(line)
+    if not match:
+        return line
+    if match.group("number"):
+        marker = f"{match.group('number')}."
+    else:
+        marker = match.group("bullet") or match.group("mark")
+    return f"{match.group('indent')}{marker}{line[match.end():]}"
+
+
+def line_indent(line: str) -> int:
+    """Return the number of leading columns of ``line``; a tab counts as four."""
+    expanded = line.expandtabs(4)
+    return len(expanded) - len(expanded.lstrip(" "))
+
+
+def dedent_lines(lines: list[str]) -> list[str]:
+    """Remove the indentation the non-blank ``lines`` share."""
+    expanded = [line.expandtabs(4) for line in lines]
+    widths = [line_indent(line) for line in expanded if line.strip()]
+    if not widths:
+        return ["" for _ in lines]
+    cut = min(widths)
+    return [line[cut:] if line.strip() else "" for line in expanded]
+
+
+def render_table_cell(cell: str) -> str:
+    """Render one table cell; ``<br>`` inside it becomes a line break."""
+    return "<br />".join(render_inline(part.strip()) for part in TABLE_CELL_BREAK_RE.split(cell))
 
 
 def split_table_row(line: str) -> list[str]:
@@ -257,16 +311,22 @@ def is_table_delimiter_row(line: str) -> bool:
 
 
 def build_table_html(header: list[str], rows: list[list[str]]) -> str:
-    """Render a pipe table, padding or trimming body rows to the header width."""
+    """Render a pipe table, padding or trimming body rows to the header width.
+
+    A header row with only empty cells gives a table without ``<thead>``.
+    """
     width = len(header)
-    head_html = "".join(f"<th>{render_inline(cell)}</th>" for cell in header)
+    head_html = ""
+    if any(cell.strip() for cell in header):
+        cells_html = "".join(f"<th>{render_table_cell(cell)}</th>" for cell in header)
+        head_html = f"<thead><tr>{cells_html}</tr></thead>"
     body_html = ""
     for row in rows:
         cells = (row + [""] * width)[:width]
-        body_html += "<tr>" + "".join(f"<td>{render_inline(cell)}</td>" for cell in cells) + "</tr>"
+        body_html += "<tr>" + "".join(f"<td>{render_table_cell(cell)}</td>" for cell in cells) + "</tr>"
     return (
         '<div class="table-scroll" tabindex="0">'
-        f"<table><thead><tr>{head_html}</tr></thead><tbody>{body_html}</tbody></table>"
+        f"<table>{head_html}<tbody>{body_html}</tbody></table>"
         "</div>"
     )
 
@@ -317,21 +377,118 @@ def markdown_to_html(markdown: str) -> str:
 
     Implements the block-level grammar described in this module's
     docstring. The renderer walks lines once, buffering open paragraphs,
-    lists, and blockquotes until a boundary flushes them, and emits one
-    HTML block per logical Markdown block.
+    blockquotes and tables until a boundary flushes them, and emits one
+    HTML block per logical Markdown block. A list is read whole, with
+    everything indented under its items, and rendered as one block.
     """
-    lines = markdown.splitlines()
+    return "\n".join(render_blocks(markdown.splitlines(), set()))
+
+
+def list_block_end(lines: list[str], start: int) -> int:
+    """Return the index just past the list that starts at ``lines[start]``.
+
+    The list goes on through further items, through lines indented under
+    an item, and across blank lines that are followed by such an indented
+    line. A blank line followed by anything else ends it, as does an
+    unindented line that is not an item.
+    """
+    base = line_indent(lines[start])
+    index = start + 1
+    while index < len(lines):
+        line = lines[index]
+        if not line.strip():
+            following = index
+            while following < len(lines) and not lines[following].strip():
+                following += 1
+            if following < len(lines) and line_indent(lines[following]) >= base + LIST_CHILD_INDENT:
+                index = following
+                continue
+            break
+        if line_indent(line) >= base + LIST_CHILD_INDENT:
+            index += 1
+            continue
+        if LIST_ITEM_LINE_RE.match(line) and not is_thematic_break(line) and line_indent(line) >= base:
+            index += 1
+            continue
+        break
+    return index
+
+
+def render_list_item(text: str, child_lines: list[str], heading_ids: set[str]) -> str:
+    """Render one list item: its text, then any blocks indented under it.
+
+    Lines right under the item's text, before any blank line, continue that
+    text unless they are a nested item or a table row. When the item holds
+    more than nested lists, its text is wrapped in a paragraph so it sits
+    evenly with the paragraphs and tables after it.
+    """
+    continuation: list[str] = []
+    rest = list(child_lines)
+    while rest and rest[0].strip() and not LIST_ITEM_LINE_RE.match(rest[0]) and not TABLE_ROW_RE.match(rest[0]):
+        continuation.append(rest.pop(0).strip())
+    text_html = render_inline(" ".join([text.strip(), *continuation]).strip())
+    blocks = render_blocks(dedent_lines(rest), heading_ids) if any(line.strip() for line in rest) else []
+    if not blocks:
+        return f"<li>{text_html}</li>"
+    if all(block.startswith(("<ul>", "<ol>", "<ol ")) for block in blocks):
+        return f"<li>{text_html}{''.join(blocks)}</li>"
+    return f"<li><p>{text_html}</p>{''.join(blocks)}</li>"
+
+
+def render_list_block(lines: list[str], heading_ids: set[str]) -> str:
+    """Render the list ``lines`` (from :func:`list_block_end`) as HTML lists.
+
+    Items at the first item's indentation are siblings; everything indented
+    further belongs to the item above it. A switch between ``-`` and ``1.``
+    items starts a new list, and an ordered list starting at a number other
+    than 1 keeps that number.
+    """
+    base = line_indent(lines[0])
+    items: list[tuple[str, str | None, str, list[str]]] = []
+    for line in lines:
+        match = LIST_ITEM_LINE_RE.match(line)
+        if match and line_indent(line) < base + LIST_CHILD_INDENT:
+            kind = "ol" if match.group("number") else "ul"
+            items.append((kind, match.group("number"), match.group("text"), []))
+        else:
+            items[-1][3].append(line)
+
+    html: list[str] = []
+    group: list[tuple[str, str | None, str, list[str]]] = []
+
+    def flush_group() -> None:
+        if not group:
+            return
+        kind = group[0][0]
+        attrs = ""
+        if kind == "ol" and int(group[0][1] or "1") != 1:
+            attrs = f' start="{int(group[0][1] or "1")}"'
+        items_html = "".join(render_list_item(text, children, heading_ids) for _, _, text, children in group)
+        html.append(f"<{kind}{attrs}>{items_html}</{kind}>")
+        group.clear()
+
+    for item in items:
+        if group and group[-1][0] != item[0]:
+            flush_group()
+        group.append(item)
+    flush_group()
+    return "\n".join(html)
+
+
+def render_blocks(lines: list[str], heading_ids: set[str]) -> list[str]:
+    """Return the HTML blocks for Markdown ``lines``.
+
+    ``heading_ids`` collects the ids handed out so far, so headings inside
+    list items never repeat an id from the rest of the article.
+    """
     out: list[str] = []
     paragraph: list[str] = []
-    list_items: list[str] = []
-    ordered_items: list[str] = []
     quote_lines: list[str] = []
     table_lines: list[str] = []
     pending_blank_lines = 0
     in_code = False
     code_lang = ""
     code_lines: list[str] = []
-    heading_ids: set[str] = set()
 
     def append_block(html: str) -> None:
         out.append(html)
@@ -353,20 +510,6 @@ def markdown_to_html(markdown: str) -> str:
             append_block(f"<p>{rendered}</p>")
             paragraph = []
 
-    def flush_list() -> None:
-        nonlocal list_items
-        if list_items:
-            items = "".join(f"<li>{render_inline(item)}</li>" for item in list_items)
-            append_block(f"<ul>{items}</ul>")
-            list_items = []
-
-    def flush_ordered_list() -> None:
-        nonlocal ordered_items
-        if ordered_items:
-            items = "".join(f"<li>{render_inline(item)}</li>" for item in ordered_items)
-            append_block(f"<ol>{items}</ol>")
-            ordered_items = []
-
     def flush_quote() -> None:
         nonlocal quote_lines
         if quote_lines:
@@ -383,8 +526,6 @@ def markdown_to_html(markdown: str) -> str:
             return
         if len(table_lines) >= 2 and is_table_delimiter_row(table_lines[1]):
             flush_paragraph()
-            flush_list()
-            flush_ordered_list()
             flush_quote()
             header = split_table_row(table_lines[0])
             rows = [split_table_row(row) for row in table_lines[2:]]
@@ -393,8 +534,10 @@ def markdown_to_html(markdown: str) -> str:
             paragraph.extend(table_lines)
         table_lines = []
 
-    for raw in lines:
-        line = raw.rstrip("\n")
+    index = 0
+    while index < len(lines):
+        line = lines[index].rstrip("\n")
+        index += 1
 
         if not in_code:
             if TABLE_ROW_RE.match(line):
@@ -418,8 +561,6 @@ def markdown_to_html(markdown: str) -> str:
         if line.startswith("```"):
             flush_pending_blank_lines()
             flush_paragraph()
-            flush_list()
-            flush_ordered_list()
             flush_quote()
             in_code = True
             code_lang = line[3:].strip()
@@ -428,16 +569,12 @@ def markdown_to_html(markdown: str) -> str:
 
         if not line.strip():
             flush_paragraph()
-            flush_list()
-            flush_ordered_list()
             flush_quote()
             pending_blank_lines += 1
             continue
 
         if line.strip() == "\\":
             flush_paragraph()
-            flush_list()
-            flush_ordered_list()
             flush_quote()
             pending_blank_lines = 0
             if out:
@@ -447,8 +584,6 @@ def markdown_to_html(markdown: str) -> str:
         if is_thematic_break(line):
             flush_pending_blank_lines()
             flush_paragraph()
-            flush_list()
-            flush_ordered_list()
             flush_quote()
             if out:
                 append_block("<hr />")
@@ -458,8 +593,6 @@ def markdown_to_html(markdown: str) -> str:
         if heading_match:
             flush_pending_blank_lines()
             flush_paragraph()
-            flush_list()
-            flush_ordered_list()
             flush_quote()
             level = len(heading_match.group("hashes"))
             title_html = render_inline((heading_match.group("title") or "").strip())
@@ -467,30 +600,19 @@ def markdown_to_html(markdown: str) -> str:
             append_block(f'<h{level} id="{escape(heading_id, quote=True)}">{title_html}</h{level}>')
             continue
 
-        ul_match = re.match(r"^\s*[-*]\s+(.+)$", line)
-        if ul_match:
+        if LIST_ITEM_LINE_RE.match(line):
             flush_pending_blank_lines()
             flush_paragraph()
-            flush_ordered_list()
             flush_quote()
-            list_items.append(ul_match.group(1))
-            continue
-
-        ol_match = re.match(r"^\s*\d+\.\s+(.+)$", line)
-        if ol_match:
-            flush_pending_blank_lines()
-            flush_paragraph()
-            flush_list()
-            flush_quote()
-            ordered_items.append(ol_match.group(1))
+            end = list_block_end(lines, index - 1)
+            append_block(render_list_block(lines[index - 1:end], heading_ids))
+            index = end
             continue
 
         quote_match = re.match(r"^\s*>\s?(.+)$", line)
         if quote_match:
             flush_pending_blank_lines()
             flush_paragraph()
-            flush_list()
-            flush_ordered_list()
             quote_lines.append(quote_match.group(1))
             continue
 
@@ -498,8 +620,6 @@ def markdown_to_html(markdown: str) -> str:
         if image_only_match:
             flush_pending_blank_lines()
             flush_paragraph()
-            flush_list()
-            flush_ordered_list()
             flush_quote()
             append_block(f'<p class="image-block">{render_inline(line.strip())}</p>')
             title = unescape_image_title(image_only_match.group("title"))
@@ -516,19 +636,15 @@ def markdown_to_html(markdown: str) -> str:
             if embedded_html:
                 flush_pending_blank_lines()
                 flush_paragraph()
-                flush_list()
-                flush_ordered_list()
                 flush_quote()
                 append_block(embedded_html)
                 continue
 
         flush_pending_blank_lines()
-        paragraph.append(line)
+        paragraph.append(unescape_block_marker(line))
 
     flush_table()
     flush_paragraph()
-    flush_list()
-    flush_ordered_list()
     flush_quote()
 
     if in_code:
@@ -536,4 +652,4 @@ def markdown_to_html(markdown: str) -> str:
         class_attr = f' class="language-{escape(code_lang)}"' if code_lang else ""
         out.append(f"<pre><code{class_attr}>{code_text}</code></pre>")
 
-    return "\n".join(out)
+    return out

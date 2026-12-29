@@ -81,11 +81,15 @@ Rules:
 - Use a standalone `[Embedded media](https://www.youtube.com/embed/<video-id>)` line to render a supported embedded player inside the article.
 - Supported embedded providers are YouTube (`youtube.com/embed`, `youtube.com/watch`, `youtu.be`) and Vimeo (`vimeo.com`, `player.vimeo.com/video/...`).
 - Ordinary inline video links remain normal links; only the standalone `Embedded media` form is auto-embedded.
-- Use a pipe table (header row, a `| --- |` delimiter row, then body rows) for tabular data. Cells support inline markup, `\|` is a literal pipe, alignment colons are accepted but ignored, and wide tables scroll horizontally. Pipe rows without a delimiter row stay plain paragraph text.
-- Lists are single-level: an indented bullet under a numbered item breaks the numbered list. Use a bold lead-in paragraph (for example `**1. Step**`) followed by a bullet list instead.
+- Use a pipe table (header row, a `| --- |` delimiter row, then body rows) for tabular data. Cells support inline markup, `\|` is a literal pipe, `<br>` breaks the line inside a cell, alignment colons are accepted but ignored, and wide tables scroll horizontally. A header row of empty cells (`|  |  |`) makes a table without a header. Pipe rows without a delimiter row stay plain paragraph text.
+- Lists nest by indentation: indent an item at least two spaces (Notion exports use four) under the item it belongs to. Nested numbered lists show 1 → a → i, nested bullets disc → circle → square.
+- A numbered list keeps its first number, so `3.` after a paragraph continues as 3, 4, …
+- Lines indented under an item belong to it: a line right under the item continues its text, and paragraphs or tables after a blank line, indented the same way, stay inside the item. An unindented line ends the list.
+- To start a paragraph with what would otherwise be a list, quote, heading or table marker, escape it: `1\.`, `\-`, `\*`, `\+`, `\>`, `\#`, `\|`.
 - A heading needs a space after its `#`s (`## Section`); a line like `#SpeakUpForTaiwan` stays paragraph text.
 - Each heading gets a section link from its text (`#求職時程`, `#why-terraform`; a repeated heading gets `-2`, `-3`), so renaming a heading breaks links already shared to it.
-- An article with at least three entries and a read time of at least five minutes gets a table of contents built from its headings: the article's top heading level and the level below it. Deeper headings stay out of the contents, so do not skip a level (for example `##` straight to `####`) for a section that should be listed.
+- An article with at least three entries and a read time of at least five minutes gets a table of contents built from its headings: the article's top heading level and up to three levels below it (for an article that starts at `##`, that is `##` to `#####`). Each entry nests under the closest higher heading before it; headings deeper than that stay out of the contents.
+- Link to another article by its Markdown file (`../Part2/zh.md`, with `#section` if needed) rather than a full `https://www.formoseaniap.com/...` address. The build turns it into a site-relative link that works in the local preview and on the live site, and it stays in the same tab; a full address always opens the live site in a new tab. A series list has no file, so link it as `articles.html?lang=zh&series=<series_id>`.
 - Do not repeat the article title again as the first heading inside the markdown body; the article page renders the title from frontmatter.
 - Do not place a standalone `---` immediately under frontmatter as a visual separator; it becomes redundant once the page header is rendered separately.
 - Do not add manual translation links such as `English Version` / `中文版` inside the body.

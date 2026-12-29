@@ -264,11 +264,11 @@ Louis P. Pojman and James Fieser, Ethics: Discovering Right and Wrong. 7ed., Bos
 
 ## 這裡提供我自己寫的歷屆考題
 
-[台大政大106學年度](../Year106/zh.md)
+每一學年度的台大與政大考題，我都整理了參考答案、解析、可能的錯誤與修正方向：
 
-[台大政大107學年度](../Year107/zh.md)
-
-[台大政大108學年度](../Year108/zh.md)
+- [台大政大108學年度](../Year108/zh.md)
+- [台大政大107學年度](../Year107/zh.md)
+- [台大政大106學年度](../Year106/zh.md)
 
 ## 最後，分享一下我自己的讀書方式
 
