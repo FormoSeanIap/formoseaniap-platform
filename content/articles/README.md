@@ -89,6 +89,7 @@ Rules:
 - A heading needs a space after its `#`s (`## Section`); a line like `#SpeakUpForTaiwan` stays paragraph text.
 - Each heading gets a section link from its text (`#求職時程`, `#why-terraform`; a repeated heading gets `-2`, `-3`), so renaming a heading breaks links already shared to it.
 - An article with at least three entries and a read time of at least five minutes gets a table of contents built from its headings: the article's top heading level and up to three levels below it (for an article that starts at `##`, that is `##` to `#####`). Each entry nests under the closest higher heading before it; headings deeper than that stay out of the contents.
+- Link to another article by its Markdown file (`../Part2/zh.md`, with `#section` if needed) rather than a full `https://www.formoseaniap.com/...` address. The build turns it into a site-relative link that works in the local preview and on the live site, and it stays in the same tab; a full address always opens the live site in a new tab. A series list has no file, so link it as `articles.html?lang=zh&series=<series_id>`.
 - Do not repeat the article title again as the first heading inside the markdown body; the article page renders the title from frontmatter.
 - Do not place a standalone `---` immediately under frontmatter as a visual separator; it becomes redundant once the page header is rendered separately.
 - Do not add manual translation links such as `English Version` / `中文版` inside the body.
