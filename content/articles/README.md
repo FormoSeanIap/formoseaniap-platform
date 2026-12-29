@@ -88,7 +88,7 @@ Rules:
 - To start a paragraph with what would otherwise be a list, quote, heading or table marker, escape it: `1\.`, `\-`, `\*`, `\+`, `\>`, `\#`, `\|`.
 - A heading needs a space after its `#`s (`## Section`); a line like `#SpeakUpForTaiwan` stays paragraph text.
 - Each heading gets a section link from its text (`#求職時程`, `#why-terraform`; a repeated heading gets `-2`, `-3`), so renaming a heading breaks links already shared to it.
-- An article with at least three entries and a read time of at least five minutes gets a table of contents built from its headings: the article's top heading level and the level below it. Deeper headings stay out of the contents, so do not skip a level (for example `##` straight to `####`) for a section that should be listed.
+- An article with at least three entries and a read time of at least five minutes gets a table of contents built from its headings: the article's top heading level and up to three levels below it (for an article that starts at `##`, that is `##` to `#####`). Each entry nests under the closest higher heading before it; headings deeper than that stay out of the contents.
 - Do not repeat the article title again as the first heading inside the markdown body; the article page renders the title from frontmatter.
 - Do not place a standalone `---` immediately under frontmatter as a visual separator; it becomes redundant once the page header is rendered separately.
 - Do not add manual translation links such as `English Version` / `中文版` inside the body.

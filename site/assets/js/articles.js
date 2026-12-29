@@ -1625,9 +1625,10 @@
 
   const stickyHeaderOffset = () => (window.matchMedia?.(PHONE_QUERY).matches ? 0 : siteHeaderHeight);
 
-  // The contents list the article's top heading level and the level below
-  // it. Articles differ (some start at h2, others at h3), so the levels come
-  // from the article itself.
+  // The contents list the article's top heading level and up to three levels
+  // below it. Articles differ (some start at h2, others at h3), so the levels
+  // come from the article itself.
+  const TOC_MAX_DEPTH = 3;
   const collectTocEntries = (bodyNode) => {
     const headings = Array.from(bodyNode.querySelectorAll(":scope > :is(h1, h2, h3, h4, h5, h6)[id]"))
       .map((heading) => ({
@@ -1642,17 +1643,18 @@
     }
     const topLevel = Math.min(...headings.map((entry) => entry.level));
     return headings
-      .filter((entry) => entry.level <= topLevel + 1)
+      .filter((entry) => entry.level <= topLevel + TOC_MAX_DEPTH)
       .map((entry) => ({ ...entry, depth: entry.level - topLevel }));
   };
 
-  // Second-level entries nest under the top-level entry before them. One
-  // that comes before any top-level entry stays in the outer list.
+  // Each entry nests under the closest entry before it that sits higher up.
+  // One with no such entry (a subsection before the first section) stays in
+  // the outer list. The link's data-depth sets its indent, so an entry under
+  // a skipped level still lines up with its own level.
   const buildTocList = (entries) => {
     const list = document.createElement("ol");
     list.className = "article-toc-list";
-    let parentItem = null;
-    let sublist = null;
+    const ancestors = [];
     entries.forEach((entry) => {
       const item = document.createElement("li");
       item.className = "article-toc-item";
@@ -1660,23 +1662,24 @@
       link.className = "article-toc-link";
       link.setAttribute("href", `#${entry.id}`);
       link.dataset.tocId = entry.id;
+      link.dataset.depth = String(entry.depth);
       link.textContent = entry.text;
       item.append(link);
-      if (entry.depth === 0) {
-        list.append(item);
-        parentItem = item;
-        sublist = null;
-      } else if (parentItem) {
-        if (!sublist) {
-          sublist = document.createElement("ol");
-          sublist.className = "article-toc-sublist";
-          parentItem.append(sublist);
+      while (ancestors.length && ancestors[ancestors.length - 1].depth >= entry.depth) {
+        ancestors.pop();
+      }
+      const parent = ancestors[ancestors.length - 1];
+      if (parent) {
+        if (!parent.sublist) {
+          parent.sublist = document.createElement("ol");
+          parent.sublist.className = "article-toc-sublist";
+          parent.item.append(parent.sublist);
         }
-        sublist.append(item);
+        parent.sublist.append(item);
       } else {
-        item.classList.add("article-toc-item--orphan");
         list.append(item);
       }
+      ancestors.push({ depth: entry.depth, item, sublist: null });
     });
     return list;
   };
