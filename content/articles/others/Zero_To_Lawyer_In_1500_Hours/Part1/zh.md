@@ -11,6 +11,7 @@ tags:
   - law
   - bar-exam
   - study-methods
+  - national-exams
 published_at: 2026-12-20
 updated_at:
 read_time:

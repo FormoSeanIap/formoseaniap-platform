@@ -11,6 +11,7 @@ tags:
   - law
   - bar-exam
   - reflection
+  - life-meaning
 published_at: 2026-12-23
 updated_at:
 read_time:
