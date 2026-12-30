@@ -27,7 +27,7 @@ SITE_ENG_DIR = ROOT_DIR / "site-eng"
 SYNC_SHARED_ASSETS_SCRIPT = ROOT_DIR / "scripts" / "sync_shared_assets.py"
 ENGINEER_PREFIX = "/engineer"
 NO_STORE_PATHS = {
-    "/data/analytics.config.json",
+    "/data/admin.config.json",
 }
 
 

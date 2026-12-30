@@ -4,7 +4,9 @@
     return;
   }
 
-  const CONFIG_PATH = "../data/analytics.config.json";
+  // Not "analytics.config.json": ad blockers' tracker lists block that file
+  // name, which stopped the dashboard from loading in browsers such as Dia.
+  const CONFIG_PATH = "../data/admin.config.json";
   const ARTICLES_INDEX_PATH = "../data/articles.index.json";
   const LOCAL_HOSTNAMES = new Set(["127.0.0.1", "localhost"]);
   const MOCK_PAGE_KEYS = ["home", "articles", "projects", "podcasts", "about", "artworks"];
