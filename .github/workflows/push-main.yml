@@ -156,9 +156,9 @@ jobs:
         run: |
           set -euo pipefail
           mkdir -p prod-artifact/site/data
-          printf '%s\n' '${{ steps.tf_outputs.outputs.analytics_runtime_config }}' | jq '.' > prod-artifact/site/data/analytics.config.json
+          printf '%s\n' '${{ steps.tf_outputs.outputs.analytics_runtime_config }}' | jq '.' > prod-artifact/site/data/admin.config.json
           mkdir -p prod-artifact/site-eng/data
-          printf '%s\n' '${{ steps.tf_outputs.outputs.analytics_runtime_config }}' | jq '.' > prod-artifact/site-eng/data/analytics.config.json
+          printf '%s\n' '${{ steps.tf_outputs.outputs.analytics_runtime_config }}' | jq '.' > prod-artifact/site-eng/data/admin.config.json
 
       - name: Sync site to S3
         run: aws s3 sync prod-artifact/site/ "s3://${{ steps.tf_outputs.outputs.site_bucket_name }}/" --delete

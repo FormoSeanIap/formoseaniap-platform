@@ -56,8 +56,8 @@ site-eng/assets/js/progressive-list.js
 site-eng/assets/js/projects.js
 
 # Generated at deploy time from Terraform outputs; never committed.
-site/data/analytics.config.json
-site-eng/data/analytics.config.json
+site/data/admin.config.json
+site-eng/data/admin.config.json
 
 # Logs
 *.log
